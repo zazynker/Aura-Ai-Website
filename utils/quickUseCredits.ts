@@ -56,6 +56,7 @@ const estimateStepCredits = (step: TemplateQuickUseCreditStep, values: QuickUseI
   if (step.capability === 'image.change_ratio' || step.capability === 'image.enhance') return estimateCredits('1K', outputCount);
   if (step.capability === 'image.upscale') return estimateCredits(asString(parameters.resolution, '2K') as Resolution, 1);
   if (step.capability === 'video.image_to_video') return estimateVideoCredits({ mode: 'image_to_video', duration: asNumber(parameters.duration, 3), resolution: asString(parameters.resolution, '720p') === '1080p' ? '1080p' : '720p', generateAudio: asBoolean(parameters.generateAudio, true) });
+  if (step.capability === 'video.seedance_reference') return 123;
   if (step.capability === 'video.motion_control') return estimateVideoCredits({ mode: 'motion_control', duration: asNumber(parameters.duration, 5), resolution: asString(parameters.resolution, '720p') === '1080p' ? '1080p' : '720p' });
   if (step.capability === 'video.lip_sync_image' || step.capability === 'video.lip_sync_video') return estimateVideoCredits({ mode: 'lip_sync', duration: asNumber(parameters.duration, 5), lipSyncInput: step.capability === 'video.lip_sync_image' ? 'image' : 'video' });
   if (step.capability === 'audio.text_to_speech') {

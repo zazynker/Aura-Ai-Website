@@ -443,7 +443,7 @@ export async function generateImages(
 // ============================================
 
 export interface VideoGenerateOptions {
-  mode: "image_to_video" | "motion_control" | "lip_sync";
+  mode: "image_to_video" | "motion_control" | "lip_sync" | "seedance_reference";
   prompt?: string;
   startImageUrl?: string;
   endImageUrl?: string;
@@ -643,6 +643,7 @@ const getVideoTemplateCapability = (
   options: Pick<VideoGenerateOptions, "mode" | "videoUrl">,
 ): string => {
   if (options.mode === "motion_control") return "video.motion_control";
+  if (options.mode === "seedance_reference") return "video.seedance_reference";
   if (options.mode === "lip_sync") {
     return options.videoUrl ? "video.lip_sync_video" : "video.lip_sync_image";
   }

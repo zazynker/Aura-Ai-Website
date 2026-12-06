@@ -20,6 +20,7 @@ const FEATURE_NAMES: Record<string, string> = {
   'image.replace_product': 'Replace Product',
   'image.modify': 'Modify Image',
   'video.image_to_video': 'Image to Video',
+  'video.seedance_reference': 'Seedance 2.0 Reference to Video',
   'video.motion_control': 'Motion Control',
   'video.lip_sync_image': 'Image Lip Sync',
   'video.lip_sync_video': 'Video Lip Sync',
@@ -358,8 +359,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         name: FEATURE_NAMES[step.capability] || step.title || `Step ${index + 1}`,
         featureName: FEATURE_NAMES[step.capability] || step.capability,
         locked: !isFirst,
-        materials: isFirst ? firstMaterials.filter(Boolean) : [],
-        prompt: isFirst
+        materials: isFirst && step.capability !== 'video.seedance_reference' ? firstMaterials.filter(Boolean) : [],
+        prompt: isFirst && step.capability !== 'video.seedance_reference'
           ? (typeof step.parameters?.prompt === 'string'
               ? step.parameters.prompt
               : typeof step.parameters?.text === 'string'

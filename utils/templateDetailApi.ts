@@ -94,6 +94,7 @@ const FEATURE_NAMES: Record<string, string> = {
   'image.replace_product': 'Replace Product',
   'image.modify': 'Modify Image',
   'video.image_to_video': 'Image to Video',
+  'video.seedance_reference': 'Seedance 2.0 Reference to Video',
   'video.motion_control': 'Motion Control',
   'video.lip_sync_image': 'Image Lip Sync',
   'video.lip_sync_video': 'Video Lip Sync',
@@ -349,7 +350,7 @@ export async function fetchTemplateDetail(
         }];
         })()
       : [];
-    const prompt = typeof step.parameters?.prompt === 'string'
+    const prompt = step.capability === 'video.seedance_reference' ? '' : typeof step.parameters?.prompt === 'string'
       ? step.parameters.prompt
       : step.instruction || '';
     return {

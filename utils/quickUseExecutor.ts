@@ -466,7 +466,9 @@ async function executeVideoStep(
     step.inputs.find((input) => input.slot === slot),
     resultsByStepId,
   );
-  const mode = step.capability === 'video.motion_control'
+  const mode = step.capability === 'video.seedance_reference'
+    ? 'seedance_reference'
+    : step.capability === 'video.motion_control'
     ? 'motion_control'
     : step.capability.startsWith('video.lip_sync_')
       ? 'lip_sync'
@@ -477,7 +479,7 @@ async function executeVideoStep(
       asString(step.parameters.prompt, step.instruction),
       getWorkflowCapability(step.capability).inputs,
     ),
-    startImageUrl: inputUrl('start_image') || inputUrl('character_image') || inputUrl('portrait_image'),
+    startImageUrl: inputUrl('reference_image') || inputUrl('start_image') || inputUrl('character_image') || inputUrl('portrait_image'),
     endImageUrl: inputUrl('end_image'),
     videoUrl: inputUrl('driver_video') || inputUrl('source_video'),
     audioUrl: inputUrl('audio'),

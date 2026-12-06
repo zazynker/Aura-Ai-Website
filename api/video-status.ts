@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
+import { getSeedanceTask, SEEDANCE_ENDPOINT, seedanceResultUrl } from './_seedanceReference.js';
 
 type RequestBody = {
   requestId?: string;
@@ -12,6 +13,7 @@ type RequestBody = {
 const FAL_QUEUE_BASE_URL = 'https://queue.fal.run';
 
 const ALLOWED_ENDPOINTS = new Set<string>([
+  SEEDANCE_ENDPOINT,
   'fal-ai/kling-video/v3/standard/image-to-video',
   'fal-ai/kling-video/v3/pro/image-to-video',
   'fal-ai/kling-video/v3/standard/motion-control',
@@ -46,12 +48,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let activeRequestId = '';
   let db: any;
   try {
-    const falKey = process.env.FAL_KEY;
-    if (!falKey) {
-      console.error('[video-status] FAL_KEY not configured');
-      return sendError(res, 500, 'CONFIG_ERROR', 'Video service is temporarily unavailable');
-    }
-
     if (!supabaseUrl || !supabaseServiceKey) {
       console.error('[video-status] Supabase credentials not configured');
       return sendError(res, 500, 'CONFIG_ERROR', 'Server configuration error');
@@ -85,6 +81,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const requestId = validateRequestId(body.requestId);
     activeRequestId = requestId;
     const endpoint = validateEndpoint(body.endpoint);
+    if (endpoint === SEEDANCE_ENDPOINT) {
+      const apiKey = process.env.EVOLINK_API_KEY;
+      if (!apiKey) return sendError(res, 500, 'CONFIG_ERROR', 'Seedance service is not configured');
+      const { data: job, error: jobError } = await supabase.from('seedance_reference_jobs')
+        .select('request_id,video_url')
+        .eq('request_id', requestId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (jobError || !job) return sendError(res, 404, 'JOB_NOT_FOUND', 'This video task does not belong to your account.');
+      if (job.video_url) return res.status(200).json({ status: 'COMPLETED', videoUrl: job.video_url });
+      const task = await getSeedanceTask(apiKey, requestId);
+      const state = String(task.status || '').toLowerCase();
+      if (state === 'failed' || state === 'cancelled' || state === 'canceled') {
+        const refund = await refundFailedGeneration(supabase, user.id, requestId);
+        return res.status(200).json({ status: 'FAILED', error: 'Generation failed. Your credits have been returned.', creditsRefunded: true, newCredits: refund?.new_balance });
+      }
+      if (state !== 'completed') return res.status(200).json({ status: state === 'pending' ? 'IN_QUEUE' : 'IN_PROGRESS' });
+      const providerUrl = seedanceResultUrl(task);
+      if (!providerUrl) return sendError(res, 502, 'RESULT_MISSING', 'EvoLink completed without a playable video.');
+      let videoUrl: string;
+      try {
+        const response = await fetch(providerUrl);
+        if (!response.ok) throw new Error(`Download failed (${response.status})`);
+        const length = Number(response.headers.get('content-length') || 0);
+        if (length > 60 * 1024 * 1024) throw new Error('Result exceeds the storage size limit.');
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength > 60 * 1024 * 1024) throw new Error('Result exceeds the storage size limit.');
+        const path = `${user.id}/seedance-reference/${encodeURIComponent(requestId)}.mp4`;
+        const { error: storageError } = await supabase.storage.from('workflow-final-videos')
+          .upload(path, bytes, { contentType: 'video/mp4', upsert: true });
+        if (storageError) throw storageError;
+        videoUrl = supabase.storage.from('workflow-final-videos').getPublicUrl(path).data.publicUrl;
+      } catch (storageError) {
+        console.error('[video-status] Seedance result could not be archived:', storageError);
+        return sendError(res, 503, 'RESULT_STORAGE_UNAVAILABLE', 'Video is ready but could not be saved yet. Please retry shortly.');
+      }
+      const { error: updateError } = await supabase.from('seedance_reference_jobs').update({ video_url: videoUrl }).eq('request_id', requestId).eq('user_id', user.id);
+      if (updateError) return sendError(res, 503, 'RESULT_SAVE_FAILED', 'Video is ready but could not be saved yet. Please retry shortly.');
+      await supabase.rpc('complete_video_generation', { p_user_id: user.id, p_request_id: requestId });
+      return res.status(200).json({ status: 'COMPLETED', videoUrl });
+    }
+    const falKey = process.env.FAL_KEY;
+    if (!falKey) return sendError(res, 500, 'CONFIG_ERROR', 'Video service is temporarily unavailable');
     const statusUrl = validateOptionalFalQueueUrl(body.statusUrl, 'statusUrl');
     const responseUrl = validateOptionalFalQueueUrl(body.responseUrl, 'responseUrl');
 

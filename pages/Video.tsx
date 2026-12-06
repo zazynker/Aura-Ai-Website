@@ -151,7 +151,8 @@ const getInputAssetsFromVideoResult = (
 
 const pendingJobsToVideoResults = (userId?: string): VideoResult[] =>
   getPendingVideoJobs()
-    .filter((job) => !userId || job.userId === userId)
+    .filter((job): job is typeof job & { mode: VideoMode } =>
+      job.mode !== 'seedance_reference' && (!userId || job.userId === userId))
     .map((job) => ({
     id: job.clientJobId,
     type: getTypeFromMode(job.mode),

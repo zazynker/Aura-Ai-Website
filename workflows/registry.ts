@@ -449,6 +449,31 @@ export const WORKFLOW_CAPABILITIES: Record<
     enabledForTemplates: true,
   },
 
+  'video.seedance_reference': {
+    key: 'video.seedance_reference',
+    version: 1,
+    displayName: 'Seedance 2.0 Reference to Video',
+    description: 'Replace the characters in a fixed reference clip using one uploaded image.',
+    editorTarget: { route: '/video', editor: 'video', featureKey: 'seedance-reference' },
+    inputs: [
+      sourceImageInput('reference_image', 'Creature picture'),
+      {
+        key: 'source_video', label: 'Reference video', assetType: 'video', required: true,
+        maxCount: 1, acceptedMimeTypes: VIDEO_MIME_TYPES, allowedSources: ['template_asset'],
+      },
+    ],
+    parameters: [
+      { key: 'prompt', label: 'Prompt', type: 'string', required: true, editable: false,
+        defaultValue: 'Replace the three little dancing cats in the box with the creatures from the picture.', maxLength: 2000 },
+      { key: 'duration', label: 'Duration', type: 'number', required: true, editable: false,
+        defaultValue: 5, min: 5, max: 5 },
+      { key: 'outputCount', label: 'Outputs', type: 'number', required: true, editable: false,
+        defaultValue: 1, min: 1, max: 1 },
+    ],
+    output: { key: 'generated_video', assetType: 'video' },
+    enabledForTemplates: true,
+  },
+
   'video.image_to_video': {
     key: 'video.image_to_video',
     version: 1,

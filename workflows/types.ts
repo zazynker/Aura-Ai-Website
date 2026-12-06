@@ -14,6 +14,7 @@ export type WorkflowCapabilityKey =
   | 'image.enhance'
   | 'image.upscale'
   | 'video.image_to_video'
+  | 'video.seedance_reference'
   | 'video.motion_control'
   | 'video.lip_sync_image'
   | 'video.lip_sync_video'

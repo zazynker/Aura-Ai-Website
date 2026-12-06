@@ -1,7 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
+import { assertSeedanceImageUrl, assertSeedanceTemplateRun, createSourceVideoUrl, SEEDANCE_CREDITS, SEEDANCE_ENDPOINT, submitSeedanceJob } from './_seedanceReference.js';
 
-type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync';
+type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference';
 type CharacterOrientation = 'video' | 'image';
 
 type RequestBody = {
@@ -103,12 +104,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const falKey = process.env.FAL_KEY;
-    if (!falKey) {
-      console.error('[generate-video] FAL_KEY not configured');
-      return sendError(res, 500, 'CONFIG_ERROR', 'Fal API key not configured');
-    }
-
     if (!supabaseUrl || !supabaseServiceKey) {
       console.error('[generate-video] Supabase credentials not configured');
       return sendError(res, 500, 'CONFIG_ERROR', 'Server configuration error');
@@ -146,9 +141,60 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         res,
         400,
         'INVALID_INPUT',
-        'Invalid video mode. Must be image_to_video, motion_control, or lip_sync'
+        'Invalid video mode'
       );
     }
+
+    if (mode === 'seedance_reference') {
+      const apiKey = process.env.EVOLINK_API_KEY;
+      if (!apiKey) return sendError(res, 500, 'CONFIG_ERROR', 'Seedance service is not configured');
+      try {
+        await assertSeedanceTemplateRun(supabase, user.id, body.templateRunId, body.templateStepId, body.templateCapability);
+        const imageUrl = assertSeedanceImageUrl(body.startImageUrl, supabaseUrl, user.id);
+        await checkRateLimit(supabase, user.id);
+        const userData = await checkCredits(supabase, user.id, SEEDANCE_CREDITS);
+        const sourceVideoUrl = await createSourceVideoUrl(supabase);
+        const requestId = await submitSeedanceJob(apiKey, imageUrl, sourceVideoUrl);
+        const { data: deduction, error: deductError } = await supabase.rpc('deduct_generation_credits', {
+          p_user_id: user.id,
+          p_amount: SEEDANCE_CREDITS,
+          p_request_id: requestId,
+          p_template_run_id: body.templateRunId,
+          p_template_step_id: body.templateStepId,
+          p_capability: body.templateCapability,
+        });
+        if (deductError || !deduction?.success) {
+          console.error('[generate-video] Seedance credit settlement failed:', deductError?.message);
+          throw new ApiError(500, 'CREDIT_DEDUCTION_FAILED', 'Video was submitted but credit settlement failed.', { requestId });
+        }
+        const { error: jobError } = await supabase.from('seedance_reference_jobs').insert({
+          request_id: requestId,
+          user_id: user.id,
+          template_run_id: body.templateRunId,
+        });
+        if (jobError) {
+          console.error('[generate-video] Could not register Seedance job:', jobError.message);
+          throw new ApiError(500, 'JOB_REGISTRATION_FAILED', 'Video was submitted but recovery registration failed.', { requestId });
+        }
+        return res.status(200).json({
+          success: true,
+          requestId,
+          endpoint: SEEDANCE_ENDPOINT,
+          mode,
+          creditsUsed: SEEDANCE_CREDITS,
+          creditsDeducted: Number(deduction.credits_deducted) || 0,
+          eligiblePaidCredits: Number(deduction.eligible_paid_credits) || 0,
+          creditDeductionId: deduction.deduction_id,
+          newCredits: Number(deduction.new_balance ?? deduction.new_credits ?? userData.credits),
+        });
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(400, 'SEEDANCE_SUBMIT_FAILED', error instanceof Error ? error.message : 'Seedance generation could not start.');
+      }
+    }
+
+    const falKey = process.env.FAL_KEY;
+    if (!falKey) return sendError(res, 500, 'CONFIG_ERROR', 'Fal API key not configured');
 
     const requestedOutputCount = validateRequestedOutputCount(mode, body);
     const endpoint = getKlingEndpoint(mode, body);
@@ -274,7 +320,7 @@ function parseBody(body: unknown): RequestBody {
 }
 
 function isVideoMode(value: string): value is VideoMode {
-  return value === 'image_to_video' || value === 'motion_control' || value === 'lip_sync';
+  return value === 'image_to_video' || value === 'motion_control' || value === 'lip_sync' || value === 'seedance_reference';
 }
 
 function validateRequestedOutputCount(mode: VideoMode, body: RequestBody): number {
