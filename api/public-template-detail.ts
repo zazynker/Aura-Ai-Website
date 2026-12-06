@@ -337,10 +337,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .reverse()
       .map((step) => stepResults.get(step.id))
       .find(Boolean);
+    const previewUrl = template.preview_url || coverOriginal;
     const finalResult = manualFinal || lastStepResult || {
       id: 'cover',
-      type: template.cover_type === 'video' ? 'video' : 'image',
-      url: coverOriginal,
+      type: /\.(mp4|webm|mov|m4v)(?:$|[?#])/i.test(previewUrl) ? 'video' : 'image',
+      url: previewUrl,
       thumbnail: coverThumbnail,
     };
 

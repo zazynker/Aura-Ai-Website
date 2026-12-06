@@ -1,4 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { SEEDANCE_CREDITS } from '../utils/seedancePricing.js';
+
+export { SEEDANCE_CREDITS };
 
 export const SEEDANCE_TEMPLATE_ID = '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600';
 export const SEEDANCE_ENDPOINT = 'evolink/seedance-2.0-reference-to-video';
@@ -7,7 +10,6 @@ export const SEEDANCE_SOURCE_BUCKET = 'template-assets';
 export const SEEDANCE_SOURCE_PATH = '1205.mp4';
 export const SEEDANCE_PROMPT = 'Replace the three little dancing cats in the box with the creatures from the picture.';
 export const SEEDANCE_DURATION = 5;
-export const SEEDANCE_CREDITS = 123;
 
 export async function assertSeedanceTemplateRun(
   supabase: SupabaseClient,
