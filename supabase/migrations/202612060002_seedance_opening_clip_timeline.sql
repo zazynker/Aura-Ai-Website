@@ -1,6 +1,6 @@
 -- Version 2: a fixed, reusable opening clip followed by the newly generated
 -- Seedance result. The opening is never sent to EvoLink or charged as AI work.
--- Upload seedance-firstclip-480p.mp4 to private template-assets before running.
+-- Upload 1205(1)firstclip.mp4 to private template-assets before running.
 begin;
 
 do $seedance_opening$
@@ -26,9 +26,9 @@ begin
   if not exists (
     select 1 from storage.objects
     where bucket_id = 'template-assets'
-      and name = 'seedance-firstclip-480p.mp4'
+      and name = '1205(1)firstclip.mp4'
   ) then
-    raise exception 'Upload seedance-firstclip-480p.mp4 to template-assets first.';
+    raise exception 'Upload 1205(1)firstclip.mp4 to template-assets first.';
   end if;
   select * into strict v_old from public.template_versions
   where id = v_old_version and template_id = v_template;
@@ -92,8 +92,8 @@ begin
   ) values (
     v_opening, v_template, v_new_version, v_old.created_by,
     'opening-clip', 'video', 'upload', 'template-assets',
-    'seedance-firstclip-480p.mp4', 'video/mp4', 493999,
-    480, 854, 3.57, 0, true
+    '1205(1)firstclip.mp4', 'video/mp4', 4091471,
+    1080, 1920, 3.55, 0, true
   );
 
   update public.template_versions set version_status = 'published'
