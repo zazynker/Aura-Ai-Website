@@ -343,7 +343,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   const [experienceLoading, setExperienceLoading] = useState(false);
   const [experienceError, setExperienceError] = useState<string | null>(null);
   const [restoredQuickUseValues, setRestoredQuickUseValues] = useState<QuickUseInputValues | null>(null);
-  const [showQuickUseAuth, setShowQuickUseAuth] = useState(false);
   const [showQuickUseGift, setShowQuickUseGift] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const quickUseSubmitRef = useRef(false);
@@ -677,7 +676,9 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       trackAuthFunnelEvent('quick_use_auth_requested', { entryContext: 'quick-use' });
       sessionStorage.setItem('postAuthDestination', '/');
       sessionStorage.setItem('authEntryContext', 'quick-use');
-      setShowQuickUseAuth(true);
+      navigate('/login', {
+        state: { from: '/', authContext: 'quick-use' },
+      });
       return;
     }
     if (!selectedTemplateForModal || !experienceDetail) return;
@@ -1115,7 +1116,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       {experienceMode && (
         <React.Suspense fallback={null}>
           <TemplateExperienceModal
-            isOpen={!showQuickUseAuth && !showQuickUseGift}
+            isOpen={!showQuickUseGift}
             mode={experienceMode}
             detail={experienceDetail}
             loading={experienceLoading}
@@ -1136,9 +1137,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
           />
         </React.Suspense>
       )}
-      <AuthGateModal isOpen={showQuickUseAuth} onClose={() => setShowQuickUseAuth(false)} destination="/"
-        entryContext="quick-use" title="Sign in to generate your template"
-        description="Your photo and settings are saved. After signing in, choose credits or $1.99 for one generation." />
       {showQuickUseGift && <WelcomeGiftModal isOpen onClose={() => setShowQuickUseGift(false)} />}
       <AuthGateModal
         isOpen={modalType === 'auth'}
