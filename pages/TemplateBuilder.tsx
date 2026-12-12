@@ -506,14 +506,15 @@ export const TemplateBuilder = () => {
       ?? Number(persistedMaterials[seedanceSourceMaterial.id]?.durationSeconds || 0)
     : 0;
   useEffect(() => {
-    if (activeStep.feature !== 'Seedance Reference to Video' || seedanceSourceSeconds < 4 || seedanceSourceSeconds > 15) return;
-    const duration = `${Math.round(seedanceSourceSeconds)}s`;
-    if (activeStep.videoParams?.duration === duration) return;
+    if (activeStep.feature !== 'Seedance Reference to Video') return;
+    const duration = seedanceSourceSeconds >= 4 && seedanceSourceSeconds <= 15
+      ? `${Math.round(seedanceSourceSeconds)}s` : activeStep.videoParams?.duration || '5s';
+    if (activeStep.videoParams?.duration === duration && activeStep.videoParams?.aspectRatio === 'adaptive') return;
     setSteps((current) => current.map((step) => step.id === activeStep.id
-      ? { ...step, videoParams: { ...step.videoParams, duration, resolution: step.videoParams?.resolution || '480p' } }
+      ? { ...step, videoParams: { ...step.videoParams, duration, resolution: step.videoParams?.resolution || '480p', aspectRatio: 'adaptive' } }
       : step));
     setSaveState('idle');
-  }, [activeStep.id, activeStep.feature, activeStep.videoParams?.duration, seedanceSourceSeconds]);
+  }, [activeStep.id, activeStep.feature, activeStep.videoParams?.duration, activeStep.videoParams?.aspectRatio, seedanceSourceSeconds]);
   const workflowConversion = useMemo(
     () => convertAndValidateBuilderWorkflow(steps),
     [steps],
@@ -2920,7 +2921,7 @@ export const TemplateBuilder = () => {
                         ? activeStep.feature === feature && activeStep.videoParams
                           ? activeStep.videoParams
                           : feature === 'Seedance Reference to Video'
-                            ? { duration: '5s', resolution: '480p', aspectRatio: '9:16', generateAudio: true }
+                            ? { duration: '5s', resolution: '480p', aspectRatio: 'adaptive', generateAudio: true }
                             : { duration: '3s', resolution: '720p', generateAudio: true }
                         : undefined,
                       imageParams: feature === 'Image Generation'
@@ -3527,7 +3528,7 @@ export const TemplateBuilder = () => {
                     </div>}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">Resolution</label>
+                        <label className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">{activeStep.feature === 'Seedance Reference to Video' ? 'Output quality / cost' : 'Resolution'}</label>
                         <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800/60">
                           {(activeStep.feature === 'Seedance Reference to Video' ? ['480p', '720p', '1080p'] : ['720p', '1080p']).map((resolution) => (
                             <button
@@ -3546,11 +3547,10 @@ export const TemplateBuilder = () => {
                         </div>
                       </div>
                       {activeStep.feature === 'Seedance Reference to Video' && (
-                        <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Aspect ratio
-                          <select value={activeStep.videoParams?.aspectRatio || '9:16'} onChange={(event) => updateImageToVideoSettings({ aspectRatio: event.target.value })} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900">
-                            {['adaptive', '9:16', '16:9', '1:1', '3:4', '4:3', '21:9'].map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}
-                          </select>
-                        </label>
+                        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-900 dark:border-green-500/30 dark:bg-green-500/10 dark:text-green-200">
+                          <span className="font-medium">Aspect ratio: Auto from reference video</span>
+                          <p className="mt-1">Seedance receives adaptive framing and prioritizes the video reference. Output quality remains selectable because it changes resolution and cost.</p>
+                        </div>
                       )}
                       <label className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 transition-colors ${
                         (activeStep.videoParams?.generateAudio ?? true)

@@ -239,7 +239,7 @@ function buildParameters(
     parameters.quality = ['480p', '720p', '1080p'].includes(step.videoParams?.resolution || '')
       ? step.videoParams!.resolution : '480p';
     parameters.aspectRatio = ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(step.videoParams?.aspectRatio || '')
-      ? step.videoParams!.aspectRatio! : '9:16';
+      ? step.videoParams!.aspectRatio! : 'adaptive';
     parameters.generateAudio = step.videoParams?.generateAudio ?? true;
     parameters.priceAdjustmentCredits = step.videoParams?.priceAdjustmentCredits ?? 0;
     parameters.outputCount = 1;

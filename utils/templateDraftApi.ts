@@ -1235,7 +1235,7 @@ export async function loadTemplateDraft(
             duration: `${Number(parameters.duration || (feature === 'Seedance Reference to Video' ? 5 : 3))}s`,
             resolution: String(parameters.quality || parameters.resolution || (feature === 'Seedance Reference to Video' ? '480p' : '720p')),
             generateAudio: parameters.generateAudio !== false,
-            aspectRatio: typeof parameters.aspectRatio === 'string' ? parameters.aspectRatio : '9:16',
+            aspectRatio: typeof parameters.aspectRatio === 'string' ? parameters.aspectRatio : (feature === 'Seedance Reference to Video' ? 'adaptive' : '9:16'),
             priceAdjustmentCredits: feature === 'Seedance Reference to Video'
               ? readNumberParameter(parameters, 'priceAdjustmentCredits', 0) : undefined,
           }

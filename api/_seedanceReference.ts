@@ -191,7 +191,7 @@ export async function prepareSeedanceTemplateRequest(
   }
   const duration = Number(step.parameters.duration ?? 5);
   const quality = step.parameters.quality ?? '480p';
-  const aspectRatio = step.parameters.aspectRatio ?? '9:16';
+  const aspectRatio = step.parameters.aspectRatio ?? 'adaptive';
   if (!Number.isInteger(duration) || duration < 4 || duration > 15) throw new Error('Invalid Seedance output duration.');
   if (!['480p', '720p', '1080p'].includes(String(quality))) throw new Error('Invalid Seedance quality.');
   if (!['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(String(aspectRatio))) throw new Error('Invalid Seedance aspect ratio.');

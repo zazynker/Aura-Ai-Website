@@ -483,7 +483,7 @@ export const WORKFLOW_CAPABILITIES: Record<
       { key: 'quality', label: 'Quality', type: 'enum', required: false, editable: false,
         defaultValue: '480p', enumValues: ['480p', '720p', '1080p'] },
       { key: 'aspectRatio', label: 'Aspect ratio', type: 'enum', required: false, editable: false,
-        defaultValue: '9:16', enumValues: ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] },
+        defaultValue: 'adaptive', enumValues: ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] },
       { key: 'generateAudio', label: 'Generate audio', type: 'boolean', required: false, editable: false, defaultValue: true },
       { key: 'priceAdjustmentCredits', label: 'Admin price adjustment', type: 'number', required: false, editable: false,
         defaultValue: 0, min: -1000, max: 10000, step: 1 },
