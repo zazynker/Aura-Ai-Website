@@ -137,6 +137,10 @@ export const TemplateExperienceModal = ({
     [definition, detail?.quickUseCreditSteps, detail?.quickUseStepReuseEnabled, values],
   );
   const estimatedCredits = creditEstimate.total;
+  const cashPriceCents = detail?.quickUseCreditSteps.length === 1
+    && detail.quickUseCreditSteps[0].capability === 'video.seedance_reference'
+    ? Number(detail.quickUseCreditSteps[0].parameters.cashPriceCents) : 0;
+  const hasCashPrice = Number.isSafeInteger(cashPriceCents) && cashPriceCents >= 199 && cashPriceCents <= 100000;
 
   useEffect(() => {
     if (!definition) {
@@ -288,11 +292,11 @@ export const TemplateExperienceModal = ({
                   ? 'Free · Generate'
                   : `~${estimatedCredits} credits · Generate`}
             </Button>
-            {showCreditEstimate && onPayPerUse && estimatedCredits > 0 && !isAdminDemoArmed && (
+            {showCreditEstimate && onPayPerUse && estimatedCredits > 0 && hasCashPrice && !isAdminDemoArmed && (
               <Button variant="outline" className="w-full sm:flex-1"
                 disabled={paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting}
                 onClick={() => handleGenerate('cash')}>
-                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : 'Generate · $1.99 / use'}
+                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `Generate · $${(cashPriceCents / 100).toFixed(2)} / use`}
               </Button>
             )}
             </div>

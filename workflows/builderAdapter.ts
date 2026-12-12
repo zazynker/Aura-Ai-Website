@@ -60,6 +60,8 @@ export interface BuilderDraftStep {
     generateAudio?: boolean;
     aspectRatio?: string;
     priceAdjustmentCredits?: number;
+    cashPriceMode?: 'auto' | 'manual';
+    cashPriceCents?: number;
   };
   imageParams?: {
     model: 'gpt-image-2' | 'mj-v8.1';
@@ -242,6 +244,8 @@ function buildParameters(
       ? step.videoParams!.aspectRatio! : 'adaptive';
     parameters.generateAudio = step.videoParams?.generateAudio ?? true;
     parameters.priceAdjustmentCredits = step.videoParams?.priceAdjustmentCredits ?? 0;
+    parameters.cashPriceMode = step.videoParams?.cashPriceMode ?? 'auto';
+    parameters.cashPriceCents = step.videoParams?.cashPriceCents ?? 199;
     parameters.outputCount = 1;
   }
 

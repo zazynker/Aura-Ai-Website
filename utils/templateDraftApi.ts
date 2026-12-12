@@ -1238,6 +1238,10 @@ export async function loadTemplateDraft(
             aspectRatio: typeof parameters.aspectRatio === 'string' ? parameters.aspectRatio : (feature === 'Seedance Reference to Video' ? 'adaptive' : '9:16'),
             priceAdjustmentCredits: feature === 'Seedance Reference to Video'
               ? readNumberParameter(parameters, 'priceAdjustmentCredits', 0) : undefined,
+            cashPriceMode: feature === 'Seedance Reference to Video'
+              ? parameters.cashPriceMode === 'manual' ? 'manual' : 'auto' : undefined,
+            cashPriceCents: feature === 'Seedance Reference to Video'
+              ? readNumberParameter(parameters, 'cashPriceCents', 199) : undefined,
           }
         : undefined,
       imageParams: feature === 'Image Generation'

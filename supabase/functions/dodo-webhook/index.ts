@@ -252,15 +252,40 @@ Deno.serve(async (req: Request) => {
           ? data.metadata as Record<string, unknown>
           : {};
         const quotedCredits = Number(metadata.estimatedCredits);
-        if (!Number.isSafeInteger(quotedCredits) || quotedCredits < 1 || quotedCredits > 1000) {
+        const quotedCashPriceCents = Number(metadata.quotedCashPriceCents);
+        const accountId = String(metadata.user_id || "");
+        if (!Number.isSafeInteger(quotedCredits) || quotedCredits < 1 || quotedCredits > 20000
+          || !Number.isSafeInteger(quotedCashPriceCents) || quotedCashPriceCents < 199
+          || !Number.isSafeInteger(Number(totalAmount)) || Number(totalAmount) < quotedCashPriceCents
+          || String(data?.currency || "").toUpperCase() !== "USD"
+          || !accountId || !paymentId || !webhookId) {
           console.error("Template generation payment has an invalid server quote", {
             paymentId,
             productId,
             quotedCredits,
           });
-          return new Response(JSON.stringify({ error: "Invalid template generation quote" }), { status: 400 });
+          return new Response(JSON.stringify({ error: "Template generation payment needs manual review" }), { status: 500 });
         }
-        creditsToAdd = quotedCredits;
+        const { data: redemption, error: redemptionError } = await supabase.rpc(
+          "credit_template_cash_payment", {
+            p_user_id: accountId,
+            p_payment_id: paymentId,
+            p_event_id: webhookId,
+            p_price_cents: Number(totalAmount),
+            p_credits: quotedCredits,
+            p_email: customerEmail,
+          },
+        );
+        if (redemptionError || !redemption?.success) {
+          console.error("Template generation crediting failed", redemptionError || redemption);
+          return new Response(JSON.stringify({ error: "Template payment crediting failed" }), { status: 500 });
+        }
+        return new Response(JSON.stringify({
+          success: true,
+          action: redemption.duplicate ? "template_payment_duplicate" : "template_payment_credited",
+          creditsAdded: redemption.duplicate ? 0 : quotedCredits,
+          newTotal: redemption.new_balance,
+        }), { headers: { "Content-Type": "application/json" } });
       }
       
       // Fallback: try subscription ID lookup

@@ -74,9 +74,23 @@ import {
   serializeDialogueValue,
 } from '../workflows/dialoguePrompt';
 import { AdminDialogueEditor } from '../components/template/AdminDialogueEditor';
-import { estimateSeedanceCredits, priceSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing';
+import { estimateSeedanceCredits, estimateSeedanceProviderCostUsd, priceSeedanceCredits, SEEDANCE_CREDITS, suggestSeedanceCashPriceCents, type SeedanceQuality } from '../utils/seedancePricing';
 
 type WorkflowGeneration = Generation;
+
+const SeedanceCashPriceEditor = ({ cents, onCommit }: { cents: number; onCommit: (cents: number) => void }) => {
+  const [draft, setDraft] = useState((cents / 100).toFixed(2));
+  useEffect(() => setDraft((cents / 100).toFixed(2)), [cents]);
+  const commit = () => {
+    const next = Math.round(Number(draft) * 100);
+    if (Number.isSafeInteger(next) && next >= 199 && next <= 100000) onCommit(next);
+    else setDraft((cents / 100).toFixed(2));
+  };
+  return <input type="number" min="1.99" max="1000" step="0.01" value={draft}
+    onChange={(event) => setDraft(event.target.value)} onBlur={commit}
+    onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+    className="ml-2 w-24 rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800" />;
+};
 
 interface PromptVariableSelection {
   stepId: string;
@@ -505,16 +519,30 @@ export const TemplateBuilder = () => {
     ? pendingVideoSeconds[seedanceSourceMaterial.id]
       ?? Number(persistedMaterials[seedanceSourceMaterial.id]?.durationSeconds || 0)
     : 0;
+  const seedanceReferenceSeconds = activeStep.feature === 'Seedance Reference to Video'
+    ? activeStep.materials.filter((material) => material.type === 'Video' && /^(source_video|reference_video_\d+)$/.test(material.inputSlot || ''))
+      .reduce((sum, material) => sum + (material.url
+        ? pendingVideoSeconds[material.id] ?? Number(persistedMaterials[material.id]?.durationSeconds || 0) : 0), 0)
+    : 0;
   useEffect(() => {
     if (activeStep.feature !== 'Seedance Reference to Video') return;
     const duration = seedanceSourceSeconds >= 4 && seedanceSourceSeconds <= 15
       ? `${Math.round(seedanceSourceSeconds)}s` : activeStep.videoParams?.duration || '5s';
-    if (activeStep.videoParams?.duration === duration && activeStep.videoParams?.aspectRatio === 'adaptive') return;
+    const durationSeconds = Number.parseInt(duration, 10) || 5;
+    const quality = (activeStep.videoParams?.resolution || '480p') as SeedanceQuality;
+    const baseCredits = draftIdentity?.templateId === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600' && durationSeconds === 5 && quality === '480p' && seedanceReferenceSeconds <= 7
+      ? SEEDANCE_CREDITS : estimateSeedanceCredits(durationSeconds, seedanceReferenceSeconds, quality);
+    const credits = priceSeedanceCredits(baseCredits, activeStep.videoParams?.priceAdjustmentCredits);
+    const cashPriceCents = activeStep.videoParams?.cashPriceMode === 'manual'
+      ? activeStep.videoParams.cashPriceCents ?? suggestSeedanceCashPriceCents(credits)
+      : suggestSeedanceCashPriceCents(credits);
+    if (activeStep.videoParams?.duration === duration && activeStep.videoParams?.aspectRatio === 'adaptive'
+      && activeStep.videoParams?.cashPriceCents === cashPriceCents) return;
     setSteps((current) => current.map((step) => step.id === activeStep.id
-      ? { ...step, videoParams: { ...step.videoParams, duration, resolution: step.videoParams?.resolution || '480p', aspectRatio: 'adaptive' } }
+      ? { ...step, videoParams: { ...step.videoParams, duration, resolution: step.videoParams?.resolution || '480p', aspectRatio: 'adaptive', cashPriceCents } }
       : step));
     setSaveState('idle');
-  }, [activeStep.id, activeStep.feature, activeStep.videoParams?.duration, activeStep.videoParams?.aspectRatio, seedanceSourceSeconds]);
+  }, [activeStep.id, activeStep.feature, activeStep.videoParams?.duration, activeStep.videoParams?.aspectRatio, activeStep.videoParams?.resolution, activeStep.videoParams?.priceAdjustmentCredits, activeStep.videoParams?.cashPriceMode, activeStep.videoParams?.cashPriceCents, draftIdentity?.templateId, seedanceSourceSeconds, seedanceReferenceSeconds]);
   const workflowConversion = useMemo(
     () => convertAndValidateBuilderWorkflow(steps),
     [steps],
@@ -3482,6 +3510,11 @@ export const TemplateBuilder = () => {
                             ? SEEDANCE_CREDITS
                             : estimateSeedanceCredits(duration, seconds, quality);
                           const credits = priceSeedanceCredits(baseCredits, activeStep.videoParams?.priceAdjustmentCredits);
+                          const suggestedCashCents = suggestSeedanceCashPriceCents(credits);
+                          const cashCents = activeStep.videoParams?.cashPriceMode === 'manual'
+                            ? activeStep.videoParams.cashPriceCents || suggestedCashCents : suggestedCashCents;
+                          const estimatedProviderUsd = estimateSeedanceProviderCostUsd(duration, seconds, quality);
+                          const estimatedNetUsd = cashCents / 100 * 0.95 - 0.50;
                           return <div className="rounded-lg bg-white px-3 py-2 text-slate-800 dark:bg-slate-900 dark:text-slate-100">
                             <label className="font-medium">Customer price for these settings (credits)
                               <input type="number" min="1" max={baseCredits + 10000} step="1" value={credits}
@@ -3493,6 +3526,16 @@ export const TemplateBuilder = () => {
                                 className="ml-2 w-24 rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800" />
                             </label>
                             <p className="mt-1 text-[11px] text-slate-500">Automatic {baseCredits} {activeStep.videoParams?.priceAdjustmentCredits ? `${activeStep.videoParams.priceAdjustmentCredits > 0 ? '+' : ''}${activeStep.videoParams.priceAdjustmentCredits} manual adjustment` : '(no adjustment)'} · {seconds.toFixed(1)}s reference + {duration}s output · {quality}. Replacing the reference video changes the automatic duration and price. The fixed opening is not sent to Seedance.</p>
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              <label className="text-xs font-medium">Cash price for this template (USD)
+                                <SeedanceCashPriceEditor cents={cashCents}
+                                  onCommit={(cents) => updateImageToVideoSettings({ cashPriceMode: 'manual', cashPriceCents: cents })} />
+                              </label>
+                              <button type="button" onClick={() => updateImageToVideoSettings({ cashPriceMode: 'auto', cashPriceCents: suggestedCashCents })}
+                                className="rounded border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">Use suggested ${ (suggestedCashCents / 100).toFixed(2) }</button>
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-500">{activeStep.videoParams?.cashPriceMode === 'manual' ? 'Manual override' : 'Auto from credits (based on the $22 / 2,000-credit pack)'} · estimated EvoLink cost ${estimatedProviderUsd.toFixed(2)} · estimated after assumed Dodo 5% + $0.50: ${estimatedNetUsd.toFixed(2)} before taxes and other costs.</p>
+                            {estimatedNetUsd < estimatedProviderUsd && <p className="mt-1 text-xs font-medium text-red-600">Warning: this cash price is below estimated generation cost after payment fees.</p>}
                           </div>;
                         })()}
                       </div>

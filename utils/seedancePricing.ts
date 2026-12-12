@@ -9,15 +9,28 @@ export const SEEDANCE_CREDITS = 123;
 
 export type SeedanceQuality = '480p' | '720p' | '1080p';
 
+/** One-shot cash checkout follows the best-value $22 / 2,000-credit pack,
+ * rounded up to a familiar .99 price. It is a suggestion, not a margin guarantee. */
+export function suggestSeedanceCashPriceCents(credits: number): number {
+  return Math.max(199, Math.ceil(Math.max(1, credits) * 1.1 / 100) * 100 - 1);
+}
+
+export function estimateSeedanceProviderCostUsd(
+  outputSeconds: number,
+  referenceVideoSeconds: number,
+  quality: SeedanceQuality = '480p',
+): number {
+  const rate = { '480p': 0.057, '720p': 0.121, '1080p': 0.302 }[quality];
+  return (Math.max(referenceVideoSeconds, outputSeconds) + outputSeconds) * rate;
+}
+
 /** Standard Reference-to-Video with video input; EvoLink bills input plus output seconds. */
 export function estimateSeedanceCredits(
   outputSeconds: number,
   referenceVideoSeconds: number,
   quality: SeedanceQuality = '480p',
 ): number {
-  const rate = { '480p': 0.057, '720p': 0.121, '1080p': 0.302 }[quality];
-  const billedSeconds = Math.max(referenceVideoSeconds, outputSeconds) + outputSeconds;
-  return Math.ceil(rate * billedSeconds * 195 - 1e-9);
+  return Math.ceil(estimateSeedanceProviderCostUsd(outputSeconds, referenceVideoSeconds, quality) * 195 - 1e-9);
 }
 
 /** Admin adjustment is added to the duration-based quote, not a fixed price. */

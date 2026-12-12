@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const PRODUCTION_DOMAINS = new Set(["lazoraai.com", "www.lazoraai.com"]);
 
@@ -38,8 +39,74 @@ const PRODUCTS: Record<string, ProductConfig> = {
   },
   "pdt_0Nmwq5LW1mFDcLmfPtUta": {
     kind: "template_single_generation", liveId: "pdt_0Nmwq5LW1mFDcLmfPtUta",
+    testId: Deno.env.get("DODO_TEST_QUICK_USE_PRODUCT_ID") || undefined,
   },
 };
+
+type TemplateCashQuote = { credits: number; priceCents: number; templateId: string; versionId: string };
+
+async function quoteTemplateCashPurchase(
+  metadata: Record<string, unknown>,
+): Promise<TemplateCashQuote> {
+  const templateId = String(metadata.templateId || "");
+  const versionId = String(metadata.templateVersionId || "");
+  if (!UUID_PATTERN.test(templateId) || !UUID_PATTERN.test(versionId)) throw new Error("Invalid template selection");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!serviceKey) throw new Error("Template payment verification is not configured");
+  const db = createClient(SUPABASE_URL, serviceKey, { auth: { persistSession: false } });
+  const { data: template, error: templateError } = await db.from("templates")
+    .select("id,status,current_version_id").eq("id", templateId).maybeSingle();
+  if (templateError || template?.status !== "published" || template.current_version_id !== versionId) {
+    throw new Error("This template version is no longer available");
+  }
+  const [{ data: version, error: versionError }, { data: assets, error: assetsError }] = await Promise.all([
+    db.from("template_versions").select("workflow,quick_use_definition")
+      .eq("id", versionId).eq("template_id", templateId).maybeSingle(),
+    db.from("template_assets").select("id,duration_seconds")
+      .eq("version_id", versionId).eq("template_id", templateId),
+  ]);
+  if (versionError || assetsError || !version) throw new Error("Could not verify template price");
+  const workflow = version.workflow as { steps?: Array<Record<string, unknown>> } | null;
+  const steps = workflow?.steps;
+  if (!Array.isArray(steps) || steps.length !== 1 || steps[0]?.capability !== "video.seedance_reference") {
+    throw new Error("Cash checkout is only available for single-step Seedance templates");
+  }
+  const step = steps[0];
+  const parameters = step.parameters as Record<string, unknown> | undefined;
+  const inputs = step.inputs as Array<Record<string, unknown>> | undefined;
+  const blocks = (version.quick_use_definition as { blocks?: Array<{ candidateId?: string }> } | null)?.blocks;
+  if (!Array.isArray(blocks) || blocks.length === 0 || !Array.isArray(inputs)) {
+    throw new Error("This template has no published Quick Use price");
+  }
+  if (blocks.some((block) => block.candidateId?.startsWith("quick-use:setting:"))) {
+    throw new Error("Cash checkout for user-editable generation settings is not yet supported");
+  }
+  const videoInputs = inputs.filter((input) => input.assetType === "video");
+  if (videoInputs.length === 0 || videoInputs.some((input) =>
+    blocks.some((block) => block.candidateId === `quick-use:input:${encodeURIComponent(String(step.id))}:${encodeURIComponent(String(input.slot))}`))) {
+    throw new Error("Cash checkout for replaceable video references is not yet supported");
+  }
+  const assetDurations = new Map((assets || []).map((asset) => [asset.id, Number(asset.duration_seconds || 0)]));
+  const referenceSeconds = videoInputs.reduce((sum, input) => sum + assetDurations.get(String(input.templateAssetId || ""))!, 0);
+  const duration = Number(parameters?.duration);
+  const quality = String(parameters?.quality || "480p");
+  const priceCents = Number(parameters?.cashPriceCents);
+  const adjustment = Number(parameters?.priceAdjustmentCredits || 0);
+  if (!Number.isFinite(referenceSeconds) || referenceSeconds < 2 || referenceSeconds > 15
+    || !Number.isSafeInteger(duration) || duration < 4 || duration > 15
+    || !["480p", "720p", "1080p"].includes(quality)
+    || !Number.isSafeInteger(priceCents) || priceCents < 199 || priceCents > 100000
+    || !Number.isSafeInteger(adjustment) || adjustment < -1000 || adjustment > 10000) {
+    throw new Error("Invalid published template price");
+  }
+  const rate = { "480p": 0.057, "720p": 0.121, "1080p": 0.302 }[quality as "480p" | "720p" | "1080p"];
+  const legacy = templateId === "5a24ca4b-9159-4eb1-b9f4-7c1a397c2600"
+    && duration === 5 && quality === "480p" && referenceSeconds <= 7;
+  const base = legacy ? 123 : Math.ceil((Math.max(referenceSeconds, duration) + duration) * rate * 195 - 1e-9);
+  const credits = Math.max(1, base + adjustment);
+  if (credits !== Number(metadata.estimatedCredits)) throw new Error("The template price changed. Refresh and try again.");
+  return { credits, priceCents, templateId, versionId };
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -146,7 +213,7 @@ Deno.serve(async (req: Request) => {
     const clientMetadata = body?.metadata && typeof body.metadata === "object"
       ? body.metadata as Record<string, unknown>
       : {};
-    const metadata = {
+    const metadata: Record<string, string> = {
       ...Object.fromEntries(
         Object.entries(clientMetadata)
           .filter(([key, value]) => /^[a-zA-Z0-9_]{1,40}$/.test(key) && typeof value === "string")
@@ -157,6 +224,19 @@ Deno.serve(async (req: Request) => {
       purchase_type: product.kind,
       live_product_id: product.liveId,
     };
+
+    let templateQuote: TemplateCashQuote | null = null;
+    if (product.kind === "template_single_generation") {
+      try {
+        templateQuote = await quoteTemplateCashPurchase(clientMetadata);
+      } catch (error) {
+        return json(409, { error: error instanceof Error ? error.message : "Could not verify template price" });
+      }
+      metadata.templateId = templateQuote.templateId;
+      metadata.templateVersionId = templateQuote.versionId;
+      metadata.estimatedCredits = String(templateQuote.credits);
+      metadata.quotedCashPriceCents = String(templateQuote.priceCents);
+    }
 
     const common = {
       billing: getBilling(country),
@@ -171,11 +251,34 @@ Deno.serve(async (req: Request) => {
 
     const isSubscription = product.kind === "subscription";
     const endpoint = isSubscription ? "/subscriptions" : "/payments";
-    const requestBody = isSubscription
+    let requestBody: Record<string, unknown> = isSubscription
       ? { ...common, product_id: actualProductId, quantity: 1 }
       : { ...common, product_cart: [{ product_id: actualProductId, quantity: 1 }] };
 
-    const response = await fetch(`${apiUrl}${endpoint}`, {
+    if (templateQuote) {
+      const productResponse = await fetch(`${apiUrl}/products/${actualProductId}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (!productResponse.ok) return json(502, { error: "Could not verify the Dodo product price" });
+      const dodoProduct = await productResponse.json() as { price?: Record<string, unknown> };
+      const dodoPrice = dodoProduct.price;
+      if (dodoPrice?.type !== "one_time_price" || dodoPrice?.pay_what_you_want !== true
+        || dodoPrice?.currency !== "USD" || Number(dodoPrice?.price) > templateQuote.priceCents
+        || dodoPrice?.tax_inclusive !== true || Number(dodoPrice?.discount_bps || dodoPrice?.discount || 0) !== 0
+        || dodoPrice?.purchasing_power_parity === true) {
+        return json(503, { error: "Configure the Dodo Quick Use product as USD, one-time Pay What You Want, tax-inclusive, with no discount or PPP." });
+      }
+      requestBody = {
+        product_cart: [{ product_id: actualProductId, quantity: 1, amount: templateQuote.priceCents }],
+        customer: common.customer,
+        billing_currency: "USD",
+        return_url: successUrl,
+        metadata,
+        customization: { show_inline_discount_input: false },
+      };
+    }
+
+    const response = await fetch(`${apiUrl}${templateQuote ? "/checkouts" : endpoint}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -191,8 +294,8 @@ Deno.serve(async (req: Request) => {
     }
 
     const data = await response.json();
-    const checkoutUrl = data.payment_link || data.url || data.checkout_url;
-    const paymentId = data.payment_id || data.subscription_id || data.id;
+    const checkoutUrl = data.payment_link || data.checkout_url || data.url;
+    const paymentId = data.payment_id || data.subscription_id || data.session_id || data.id;
     if (!checkoutUrl || !paymentId) {
       console.error("Dodo response did not contain checkout identifiers", data);
       return json(502, { error: "Invalid checkout response" });
