@@ -49,6 +49,7 @@ const getGenerationDisplayName = (gen: Generation): string => {
   if (isVideoGeneration(gen)) {
     if (gen.videoMode === 'lip_sync') return 'Lip Sync Video';
     if (gen.videoMode === 'motion_control') return 'Motion Control Video';
+    if (gen.videoMode === 'seedance_reference') return 'Seedance Reference Video';
     if (gen.videoMode === 'image_to_video') return 'Image to Video';
     return gen.templateName || 'Video Generation';
   }

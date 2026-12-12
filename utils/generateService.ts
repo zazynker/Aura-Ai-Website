@@ -449,6 +449,7 @@ export interface VideoGenerateOptions {
   endImageUrl?: string;
   videoUrl?: string;
   audioUrl?: string;
+  referenceInputs?: Record<string, string>;
   duration?: number;
   resolution?: "720p" | "1080p";
   characterOrientation?: "video" | "image";
@@ -807,6 +808,7 @@ export async function generateVideo(
         endImageUrl,
         videoUrl,
         audioUrl,
+        referenceInputs: options.referenceInputs,
         duration,
         resolution,
         characterOrientation,

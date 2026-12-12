@@ -593,7 +593,17 @@ export async function uploadTemplateMaterial(
 ): Promise<UploadedTemplateObject> {
   validateTemplateMaterialFile(file, assetType);
   const path = buildObjectPath(identity, assetKey, file.type);
-  return uploadObject(TEMPLATE_ASSETS_BUCKET, path, file, file.type);
+  if (assetType !== 'video') return uploadObject(TEMPLATE_ASSETS_BUCKET, path, file, file.type);
+  const video = await readVideo(file);
+  try {
+    return await uploadObject(TEMPLATE_ASSETS_BUCKET, path, file, file.type, {
+      width: video.videoWidth,
+      height: video.videoHeight,
+      durationSeconds: video.duration,
+    });
+  } finally {
+    URL.revokeObjectURL(video.src);
+  }
 }
 
 export async function uploadTemplateVideoWithPoster(

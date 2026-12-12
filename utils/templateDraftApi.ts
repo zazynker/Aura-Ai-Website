@@ -1,6 +1,6 @@
 import type { WorkflowDefinition } from '../workflows/types';
 import type { QuickUseDefinition } from '../workflows/quickUseTypes';
-import { QUICK_USE_EXAMPLE_ASSET_KEY_PREFIX } from '../workflows/quickUseCandidates';
+import { QUICK_USE_EXAMPLE_ASSET_KEY_PREFIX, createQuickUseCandidateId } from '../workflows/quickUseCandidates';
 import { getTimelineTemplateAssetSources } from '../workflows/quickUseTimeline';
 import { validateQuickUseDefinition } from '../workflows/quickUseValidators';
 import {
@@ -159,6 +159,7 @@ const CAPABILITY_TO_FEATURE: Record<string, BuilderFeatureType> = {
   'image.replace_product': 'Replace Product',
   'image.modify': 'Modify Image',
   'video.image_to_video': 'Image to Video',
+  'video.seedance_reference': 'Seedance Reference to Video',
   'video.motion_control': 'Motion Control',
   'video.lip_sync_image': 'Image Lip Sync',
   'video.lip_sync_video': 'Video Lip Sync',
@@ -170,6 +171,7 @@ const DEFAULT_MATERIAL_TYPES: Record<BuilderFeatureType, BuilderMaterial['type']
   'Replace Product': ['Image', 'Image'],
   'Modify Image': ['Image'],
   'Image to Video': ['Image'],
+  'Seedance Reference to Video': ['Video'],
   'Motion Control': ['Image', 'Video'],
   'Image Lip Sync': ['Image', 'Audio'],
   'Video Lip Sync': ['Video', 'Audio'],
@@ -178,6 +180,7 @@ const DEFAULT_MATERIAL_TYPES: Record<BuilderFeatureType, BuilderMaterial['type']
 
 const VIDEO_FEATURES = new Set<BuilderFeatureType>([
   'Image to Video',
+  'Seedance Reference to Video',
   'Motion Control',
   'Image Lip Sync',
   'Video Lip Sync',
@@ -1227,11 +1230,12 @@ export async function loadTemplateDraft(
           : typeof parameters.text === 'string'
             ? parameters.text
             : workflowStep.instruction || '',
-      videoParams: feature === 'Image to Video'
+      videoParams: feature === 'Image to Video' || feature === 'Seedance Reference to Video'
         ? {
-            duration: `${Number(parameters.duration || 3)}s`,
-            resolution: String(parameters.resolution || '720p'),
+            duration: `${Number(parameters.duration || (feature === 'Seedance Reference to Video' ? 5 : 3))}s`,
+            resolution: String(parameters.quality || parameters.resolution || (feature === 'Seedance Reference to Video' ? '480p' : '720p')),
             generateAudio: parameters.generateAudio !== false,
+            aspectRatio: typeof parameters.aspectRatio === 'string' ? parameters.aspectRatio : '9:16',
           }
         : undefined,
       imageParams: feature === 'Image Generation'
@@ -1355,6 +1359,48 @@ export async function submitTemplateForReview(
   }
   if (!coverCount) {
     throw new Error('A template cover is required before submitting for review.');
+  }
+
+  const { data: version, error: versionError } = await supabase.from('template_versions')
+    .select('workflow,quick_use_definition')
+    .eq('id', identity.versionId).eq('template_id', identity.templateId).maybeSingle();
+  if (versionError || !version) throw new Error('Could not verify the saved template version.');
+  const workflow = version.workflow as WorkflowDefinition;
+  const quickUse = version.quick_use_definition as QuickUseDefinition | null;
+  const seedanceSteps = workflow.steps.filter((step) => step.capability === 'video.seedance_reference');
+  if (seedanceSteps.length > 0) {
+    if (seedanceSteps.length !== 1) throw new Error('Use one Seedance generation step per template for now.');
+    if (!quickUse?.timeline?.enabled) throw new Error('Enable Final timeline for this Seedance template.');
+    const { data: assets, error: assetsError } = await supabase.from('template_assets')
+      .select('id,asset_key,asset_type,mime_type,duration_seconds')
+      .eq('template_id', identity.templateId).eq('version_id', identity.versionId);
+    if (assetsError) throw new Error(`Could not verify Seedance assets: ${assetsError.message}`);
+    for (const step of seedanceSteps) {
+      const source = step.inputs.find((input) => input.slot === 'source_video');
+      const sourceAsset = assets?.find((asset) => asset.id === source?.templateAssetId);
+      if (source?.source !== 'template_asset' || !sourceAsset || sourceAsset.asset_type !== 'video') {
+        throw new Error('Upload a fixed Seedance reference video in Materials before publishing.');
+      }
+      const videoInputs = step.inputs.filter((input) => input.assetType === 'video' && input.source === 'template_asset');
+      const referenceSeconds = videoInputs.reduce((seconds, input) => seconds + Number(assets?.find((asset) => asset.id === input.templateAssetId)?.duration_seconds || 0), 0);
+      if (referenceSeconds < 2 || referenceSeconds > 15 || videoInputs.some((input) => {
+        const asset = assets?.find((item) => item.id === input.templateAssetId);
+        return !asset || !['video/mp4', 'video/quicktime'].includes(asset.mime_type || '') || Number(asset.duration_seconds) < 2;
+      })) throw new Error('Seedance reference videos must be MP4/MOV, 2–15 seconds each, and at most 15 seconds in total.');
+      const generatedIndex = quickUse.timeline.videoClips.findIndex((clip) => clip.source.kind === 'step_result' && clip.source.stepId === step.id);
+      const openingIndex = quickUse.timeline.videoClips.findIndex((clip, index) => {
+        const source = clip.source;
+        return index < generatedIndex && source.kind === 'template_asset'
+          && Boolean(assets?.some((asset) => asset.asset_key === source.assetKey && asset.asset_type === 'video'));
+      });
+      if (generatedIndex < 0 || openingIndex < 0) throw new Error('Final timeline must place a fixed opening video before the Seedance result.');
+      for (const input of step.inputs.filter((item) => item.source === 'user_upload')) {
+        const candidateId = createQuickUseCandidateId({ kind: 'workflow_input', stepId: step.id, slot: input.slot });
+        const block = quickUse.blocks.find((item) => item.candidateId === candidateId);
+        if (!block) throw new Error(`Add ${input.slot} to the Quick Use panel before publishing.`);
+        if (input.required && !block.required) throw new Error(`Mark ${input.slot} as Required in Quick Use before publishing.`);
+      }
+    }
   }
 
   const { data, error } = await supabase.rpc('submit_template_for_review', {

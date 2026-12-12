@@ -6,3 +6,16 @@
 // cost-to-credit multiplier. Package and payment fees affect actual margin.
 export const SEEDANCE_ESTIMATED_PROVIDER_COST_USD = 0.626;
 export const SEEDANCE_CREDITS = 123;
+
+export type SeedanceQuality = '480p' | '720p' | '1080p';
+
+/** Standard Reference-to-Video with video input; EvoLink bills input plus output seconds. */
+export function estimateSeedanceCredits(
+  outputSeconds: number,
+  referenceVideoSeconds: number,
+  quality: SeedanceQuality = '480p',
+): number {
+  const rate = { '480p': 0.057, '720p': 0.121, '1080p': 0.302 }[quality];
+  const billedSeconds = Math.max(referenceVideoSeconds, outputSeconds) + outputSeconds;
+  return Math.ceil(rate * billedSeconds * 195 - 1e-9);
+}

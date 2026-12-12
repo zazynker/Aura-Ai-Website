@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
-import { assertSeedanceImageUrl, assertSeedanceTemplateRun, createSourceVideoUrl, SEEDANCE_CREDITS, SEEDANCE_ENDPOINT, submitSeedanceJob } from './_seedanceReference.js';
+import { prepareSeedanceTemplateRequest, SEEDANCE_ENDPOINT, submitSeedanceJob } from './_seedanceReference.js';
 
 type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference';
 type CharacterOrientation = 'video' | 'image';
@@ -12,6 +12,7 @@ type RequestBody = {
   endImageUrl?: string;
   videoUrl?: string;
   audioUrl?: string;
+  referenceInputs?: Record<string, string>;
   duration?: number;
   resolution?: '720p' | '1080p';
   characterOrientation?: CharacterOrientation;
@@ -149,15 +150,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const apiKey = process.env.EVOLINK_API_KEY;
       if (!apiKey) return sendError(res, 500, 'CONFIG_ERROR', 'Seedance service is not configured');
       try {
-        await assertSeedanceTemplateRun(supabase, user.id, body.templateRunId, body.templateStepId, body.templateCapability);
-        const imageUrl = assertSeedanceImageUrl(body.startImageUrl, supabaseUrl, user.id);
+        const prepared = await prepareSeedanceTemplateRequest(
+          supabase, user.id, body.templateRunId, body.templateStepId, body.templateCapability,
+          body.prompt, body.referenceInputs, supabaseUrl,
+        );
+        const { data: existingJob } = await supabase.from('seedance_reference_jobs')
+          .select('request_id')
+          .eq('template_run_id', body.templateRunId)
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(1).maybeSingle();
+        if (existingJob?.request_id) {
+          const { data: currentUser } = await supabase.from('users').select('credits').eq('id', user.id).maybeSingle();
+          return res.status(200).json({
+            success: true, requestId: existingJob.request_id, endpoint: SEEDANCE_ENDPOINT,
+            mode, creditsUsed: prepared.credits, creditsDeducted: 0,
+            newCredits: Number(currentUser?.credits || 0), resumed: true,
+          });
+        }
         await checkRateLimit(supabase, user.id);
-        const userData = await checkCredits(supabase, user.id, SEEDANCE_CREDITS);
-        const sourceVideoUrl = await createSourceVideoUrl(supabase);
-        const requestId = await submitSeedanceJob(apiKey, imageUrl, sourceVideoUrl);
+        const userData = await checkCredits(supabase, user.id, prepared.credits);
+        const requestId = await submitSeedanceJob(apiKey, prepared.payload);
         const { data: deduction, error: deductError } = await supabase.rpc('deduct_generation_credits', {
           p_user_id: user.id,
-          p_amount: SEEDANCE_CREDITS,
+          p_amount: prepared.credits,
           p_request_id: requestId,
           p_template_run_id: body.templateRunId,
           p_template_step_id: body.templateStepId,
@@ -181,7 +197,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           requestId,
           endpoint: SEEDANCE_ENDPOINT,
           mode,
-          creditsUsed: SEEDANCE_CREDITS,
+          creditsUsed: prepared.credits,
           creditsDeducted: Number(deduction.credits_deducted) || 0,
           eligiblePaidCredits: Number(deduction.eligible_paid_credits) || 0,
           creditDeductionId: deduction.deduction_id,

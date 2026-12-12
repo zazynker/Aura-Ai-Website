@@ -1,67 +1,197 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { SEEDANCE_CREDITS } from '../utils/seedancePricing.js';
+import type { WorkflowDefinition, WorkflowStep } from '../workflows/types.js';
+import type { QuickUseDefinition } from '../workflows/quickUseTypes.js';
+import { estimateSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing.js';
 
 export { SEEDANCE_CREDITS };
-
 export const SEEDANCE_TEMPLATE_ID = '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600';
 export const SEEDANCE_ENDPOINT = 'evolink/seedance-2.0-reference-to-video';
 export const SEEDANCE_MODEL = 'seedance-2.0-reference-to-video';
-export const SEEDANCE_SOURCE_BUCKET = 'template-assets';
-export const SEEDANCE_SOURCE_PATH = '1205.mp4';
-export const SEEDANCE_PROMPT = 'Replace the three little dancing cats in the box with the creatures from the picture.';
-export const SEEDANCE_DURATION = 5;
 
-export async function assertSeedanceTemplateRun(
+type ReferenceType = 'image' | 'video' | 'audio';
+type SeedancePayload = {
+  prompt: string;
+  image_urls: string[];
+  video_urls: string[];
+  audio_urls: string[];
+  duration: number;
+  quality: SeedanceQuality;
+  aspect_ratio: string;
+  generate_audio: boolean;
+};
+
+const extensions = {
+  image: new Set(['jpg', 'jpeg', 'png', 'webp']),
+  video: new Set(['mp4', 'mov']),
+  audio: new Set(['mp3', 'wav']),
+};
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function validatePrompt(prompt: unknown, step: WorkflowStep, definition: QuickUseDefinition): string {
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('The Seedance prompt is missing or too long.');
+  const authored = step.parameters.prompt;
+  if (typeof authored !== 'string') throw new Error('The published template has no prompt.');
+  const editable = definition.promptTemplates?.find((item) => item.stepId === step.id && item.parameterKey === 'prompt');
+  if (!editable) {
+    if (prompt !== authored) throw new Error('This template does not allow editing its prompt.');
+    return prompt;
+  }
+  const variables = new Map(editable.variables.map((variable) => [variable.key, variable]));
+  const parts = editable.template.split(/(\{\{quick_use\.[a-z][a-z0-9_]*\}\})/g);
+  const pattern = parts.map((part) => {
+    const variable = /^\{\{quick_use\.([a-z][a-z0-9_]*)\}\}$/.exec(part);
+    if (!variable) return escapeRegex(part);
+    const definitionForVariable = variables.get(variable[1]);
+    if (!definitionForVariable) throw new Error('The published prompt contains an unknown editable field.');
+    const candidateId = `quick-use:prompt:${encodeURIComponent(step.id)}:${encodeURIComponent('prompt')}:${encodeURIComponent(variable[1])}`;
+    const exposed = definition.blocks.some((block) => block.candidateId === candidateId);
+    return exposed ? '[\\s\\S]{0,2000}' : escapeRegex(definitionForVariable.defaultValue);
+  }).join('');
+  if (!new RegExp(`^${pattern}$`).test(prompt)) throw new Error('The prompt changed outside the parts allowed by this template.');
+  return prompt;
+}
+
+function checkedUploadUrl(value: unknown, origin: string, userId: string, type: ReferenceType): string {
+  if (typeof value !== 'string') throw new Error(`Upload a ${type} reference.`);
+  const url = new URL(value);
+  const root = new URL(origin);
+  if (url.protocol !== 'https:' && root.protocol === 'https:') throw new Error('Reference links must use HTTPS.');
+  if (url.origin !== root.origin || !url.pathname.startsWith(`/storage/v1/object/sign/user-uploads/${userId}/`) || !url.searchParams.has('token')) {
+    throw new Error('The reference must be a signed upload belonging to the current user.');
+  }
+  const extension = decodeURIComponent(url.pathname).split('.').pop()?.toLowerCase() || '';
+  if (!extensions[type].has(extension)) throw new Error(`This ${type} file format is not supported by Seedance.`);
+  return url.toString();
+}
+
+function inputPromptTokens(prompt: string, slots: Array<{ slot: string; assetType: ReferenceType }>): string {
+  const counts = { image: 0, video: 0, audio: 0 };
+  const tags = new Map(slots.map(({ slot, assetType }) => {
+    counts[assetType] += 1;
+    return [slot, `@${assetType}${counts[assetType]}`];
+  }));
+  return prompt.replace(/\{\{input\.([a-z][a-z0-9_]*)\}\}/g, (_token, slot: string) => {
+    const tag = tags.get(slot);
+    if (!tag) throw new Error(`Prompt references an unavailable input: ${slot}.`);
+    return tag;
+  });
+}
+
+export async function prepareSeedanceTemplateRequest(
   supabase: SupabaseClient,
   userId: string,
   runId: string | undefined,
   stepId: string | undefined,
   capability: string | undefined,
-): Promise<void> {
-  if (!runId || stepId !== 'seedance-reference' || capability !== 'video.seedance_reference') {
-    throw new Error('This video mode is available only through its published template.');
+  prompt: unknown,
+  referenceInputs: Record<string, unknown> | undefined,
+  storageUrl: string,
+): Promise<{ payload: SeedancePayload; credits: number }> {
+  if (!runId || !stepId || capability !== 'video.seedance_reference') throw new Error('Seedance is available only through a published template.');
+  const { data: run, error: runError } = await supabase.from('template_runs')
+    .select('template_id,template_version_id,user_id')
+    .eq('id', runId).eq('user_id', userId).maybeSingle();
+  if (runError || !run?.template_id || !run.template_version_id) throw new Error('The template run could not be verified.');
+  const { data: version, error: versionError } = await supabase.from('template_versions')
+    .select('workflow,quick_use_definition,version_status')
+    .eq('id', run.template_version_id).eq('template_id', run.template_id).maybeSingle();
+  if (versionError || !version || !['published', 'archived'].includes(version.version_status)) throw new Error('The published template version is unavailable.');
+  const workflow = version.workflow as WorkflowDefinition;
+  const definition = version.quick_use_definition as QuickUseDefinition | null;
+  const step = workflow?.steps?.find((item) => item.id === stepId && item.capability === capability);
+  if (!step || !definition) throw new Error('The Seedance step is not in this template version.');
+  const allowedReplacements = new Set((definition.replaceableMaterials || [])
+    .filter((item) => item.binding.stepId === stepId)
+    .filter((item) => definition.blocks.some((block) => block.candidateId === `quick-use:input:${encodeURIComponent(stepId)}:${encodeURIComponent(item.binding.slot)}`))
+    .map((item) => item.binding.slot));
+  const supplied = referenceInputs && typeof referenceInputs === 'object' ? referenceInputs : {};
+  const knownSlots = new Set(step.inputs.map((input) => input.slot));
+  if (Object.keys(supplied).some((slot) => !knownSlots.has(slot))) throw new Error('The request contains an unconfigured reference.');
+
+  const references: Record<ReferenceType, string[]> = { image: [], video: [], audio: [] };
+  const orderedSlots: Array<{ slot: string; assetType: ReferenceType }> = [];
+  let fixedVideoSeconds = 0;
+  let hasUserVideo = false;
+  for (const input of step.inputs) {
+    const type = input.assetType;
+    const replacement = supplied[input.slot];
+    if (replacement && !allowedReplacements.has(input.slot)) {
+      throw new Error(`This template does not allow replacing ${input.slot}.`);
+    }
+    let url: string | undefined;
+    if (replacement) {
+      url = checkedUploadUrl(replacement, storageUrl, userId, type);
+      if (type === 'video') hasUserVideo = true;
+    } else if (input.source === 'template_asset' && input.templateAssetId) {
+      const { data: asset, error: assetError } = await supabase.from('template_assets')
+        .select('asset_type,mime_type,storage_bucket,storage_path,public_url,duration_seconds')
+        .eq('id', input.templateAssetId).eq('template_id', run.template_id).eq('version_id', run.template_version_id).maybeSingle();
+      if (assetError || !asset || asset.asset_type !== type) throw new Error(`The template reference ${input.slot} is unavailable.`);
+      const allowedMime = type === 'image'
+        ? ['image/jpeg', 'image/png', 'image/webp']
+        : type === 'video'
+          ? ['video/mp4', 'video/quicktime']
+          : ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav'];
+      if (asset.mime_type && !allowedMime.includes(asset.mime_type)) throw new Error(`The template reference ${input.slot} has an unsupported format.`);
+      if (asset.storage_bucket && asset.storage_path) {
+        const { data: signed, error: signError } = await supabase.storage.from(asset.storage_bucket).createSignedUrl(asset.storage_path, 6 * 60 * 60);
+        if (signError || !signed?.signedUrl) throw new Error(`Could not access ${input.slot}.`);
+        url = signed.signedUrl;
+      } else if (asset.public_url?.startsWith('https://')) url = asset.public_url;
+      if (type === 'video') {
+        const seconds = asset.duration_seconds == null && run.template_id === SEEDANCE_TEMPLATE_ID
+          ? 6.04 : Number(asset.duration_seconds);
+        if (!Number.isFinite(seconds) || seconds < 2 || seconds > 15) throw new Error(`Reference video ${input.slot} must be 2–15 seconds.`);
+        fixedVideoSeconds += seconds;
+      }
+    }
+    if (!url && input.required) throw new Error(`Required reference ${input.slot} is missing.`);
+    if (url) {
+      references[type].push(url);
+      orderedSlots.push({ slot: input.slot, assetType: type });
+    }
   }
-  const { data, error } = await supabase.from('template_runs')
-    .select('id')
-    .eq('id', runId)
-    .eq('user_id', userId)
-    .eq('template_id', SEEDANCE_TEMPLATE_ID)
-    .maybeSingle();
-  if (error || !data) throw new Error('The template run could not be verified.');
-}
-
-export async function createSourceVideoUrl(supabase: SupabaseClient): Promise<string> {
-  const { data, error } = await supabase.storage
-    .from(SEEDANCE_SOURCE_BUCKET)
-    .createSignedUrl(SEEDANCE_SOURCE_PATH, 60 * 60);
-  if (error || !data?.signedUrl) throw new Error('The template reference video is unavailable.');
-  return data.signedUrl;
-}
-
-export function assertSeedanceImageUrl(value: unknown, supabaseUrl: string, userId: string): string {
-  if (typeof value !== 'string') throw new Error('Upload one reference image.');
-  const url = new URL(value);
-  const storageOrigin = new URL(supabaseUrl).origin;
-  if (url.origin !== storageOrigin || !url.pathname.startsWith(`/storage/v1/object/sign/user-uploads/${userId}/`)) {
-    throw new Error('The reference image must be uploaded by the current user.');
+  if (references.video.length === 0) throw new Error('A Seedance reference video is required.');
+  if (references.image.length > 9 || references.video.length > 3 || references.audio.length > 3 || fixedVideoSeconds > 15) {
+    throw new Error('The references exceed Seedance 2.0 limits.');
   }
-  if (!url.searchParams.has('token')) throw new Error('The image upload link is not signed.');
-  return url.toString();
+  const duration = Number(step.parameters.duration ?? 5);
+  const quality = step.parameters.quality ?? '480p';
+  const aspectRatio = step.parameters.aspectRatio ?? '9:16';
+  if (!Number.isInteger(duration) || duration < 4 || duration > 15) throw new Error('Invalid Seedance output duration.');
+  if (!['480p', '720p', '1080p'].includes(String(quality))) throw new Error('Invalid Seedance quality.');
+  if (!['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(String(aspectRatio))) throw new Error('Invalid Seedance aspect ratio.');
+  const validatedPrompt = validatePrompt(prompt, step, definition);
+  const videoSecondsForQuote = hasUserVideo ? 15 : fixedVideoSeconds;
+  const legacyPrice = run.template_id === SEEDANCE_TEMPLATE_ID
+    && duration === 5 && quality === '480p' && !hasUserVideo && fixedVideoSeconds <= 7;
+  const credits = legacyPrice
+    ? SEEDANCE_CREDITS
+    : estimateSeedanceCredits(duration, videoSecondsForQuote, quality as SeedanceQuality);
+  return {
+    credits,
+    payload: {
+      prompt: inputPromptTokens(validatedPrompt, orderedSlots),
+      image_urls: references.image,
+      video_urls: references.video,
+      audio_urls: references.audio,
+      duration,
+      quality: quality as SeedanceQuality,
+      aspect_ratio: String(aspectRatio),
+      generate_audio: step.parameters.generateAudio !== false,
+    },
+  };
 }
 
-export async function submitSeedanceJob(apiKey: string, imageUrl: string, videoUrl: string): Promise<string> {
+export async function submitSeedanceJob(apiKey: string, payload: SeedancePayload): Promise<string> {
   const response = await fetch('https://api.evolink.ai/v1/videos/generations', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: SEEDANCE_MODEL,
-      prompt: SEEDANCE_PROMPT,
-      image_urls: [imageUrl],
-      video_urls: [videoUrl],
-      duration: SEEDANCE_DURATION,
-      quality: '480p',
-      aspect_ratio: '9:16',
-      generate_audio: true,
+      ...payload,
+      image_urls: payload.image_urls.length ? payload.image_urls : undefined,
+      audio_urls: payload.audio_urls.length ? payload.audio_urls : undefined,
     }),
   });
   const result = await response.json().catch(() => ({})) as Record<string, unknown>;

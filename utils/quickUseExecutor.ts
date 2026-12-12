@@ -150,6 +150,60 @@ const asBoolean = (value: unknown, fallback: boolean): boolean => (
   typeof value === 'boolean' ? value : fallback
 );
 
+const readUploadedVideoSeconds = (file: File): Promise<number> => new Promise((resolve, reject) => {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  const finish = (seconds?: number) => {
+    video.onloadedmetadata = null;
+    video.onerror = null;
+    URL.revokeObjectURL(url);
+    video.removeAttribute('src');
+    video.load();
+    if (seconds === undefined) reject(new Error(`Could not read the duration of ${file.name}.`));
+    else resolve(seconds);
+  };
+  video.preload = 'metadata';
+  video.onloadedmetadata = () => finish(video.duration);
+  video.onerror = () => finish();
+  video.src = url;
+});
+
+async function validateSeedanceBrowserReferences(
+  workflow: WorkflowDefinition,
+  versionId: string,
+  values: QuickUseBrowserValues,
+): Promise<void> {
+  const steps = workflow.steps.filter((step) => step.capability === 'video.seedance_reference');
+  if (steps.length === 0) return;
+  const { data: assets, error } = await supabase.from('template_assets')
+    .select('id,duration_seconds').eq('version_id', versionId);
+  if (error) throw new Error('Could not check the Seedance reference videos.');
+  const durations = new Map((assets || []).map((asset) => [asset.id, Number(asset.duration_seconds)]));
+  for (const step of steps) {
+    let totalVideoSeconds = 0;
+    for (const input of step.inputs) {
+      const candidateId = `quick-use:input:${encodeURIComponent(step.id)}:${encodeURIComponent(input.slot)}`;
+      const file = values[candidateId];
+      if (file instanceof File) {
+        const accepted = input.assetType === 'image'
+          ? ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size <= 30 * 1024 * 1024
+          : input.assetType === 'video'
+            ? ['video/mp4', 'video/quicktime'].includes(file.type) && file.size <= 50 * 1024 * 1024
+            : ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav'].includes(file.type) && file.size <= 25 * 1024 * 1024;
+        if (!accepted || file.size <= 0) throw new Error(`${file.name} is not a supported Seedance ${input.assetType} reference.`);
+        if (input.assetType === 'video') {
+          const seconds = await readUploadedVideoSeconds(file);
+          if (!Number.isFinite(seconds) || seconds < 2 || seconds > 15) throw new Error('Each Seedance reference video must be 2–15 seconds.');
+          totalVideoSeconds += seconds;
+        }
+      } else if (input.assetType === 'video' && input.source === 'template_asset' && input.templateAssetId) {
+        totalVideoSeconds += durations.get(input.templateAssetId) || 0;
+      }
+    }
+    if (totalVideoSeconds > 15) throw new Error('Seedance reference videos may total at most 15 seconds. Remove a video or use a shorter clip.');
+  }
+}
+
 const getResolvedInputUrl = (
   input: QuickUseExecutionInput | undefined,
   resultsByStepId: ReadonlyMap<string, StepResult>,
@@ -178,7 +232,7 @@ async function uploadQuickUseFile(
   if (error || !uploaded?.path) throw new Error(`Could not upload ${file.name}: ${error?.message || 'storage path missing'}.`);
   const { data, error: signError } = await supabase.storage
     .from('user-uploads')
-    .createSignedUrl(uploaded.path, 60 * 60);
+    .createSignedUrl(uploaded.path, 6 * 60 * 60);
   if (signError || !data?.signedUrl) {
     throw new Error(`Could not prepare ${file.name} for generation: ${signError?.message || 'signed URL missing'}.`);
   }
@@ -473,12 +527,21 @@ async function executeVideoStep(
     : step.capability.startsWith('video.lip_sync_')
       ? 'lip_sync'
       : 'image_to_video';
+  const seedanceReferences = step.capability === 'video.seedance_reference'
+    ? Object.fromEntries(step.inputs
+        .filter((input) => input.source === 'user_upload')
+        .map((input) => [input.slot, getResolvedInputUrl(input, resultsByStepId)])
+        .filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : undefined;
   return generateVideo({
     mode,
-    prompt: resolveWorkflowInputPromptTokens(
-      asString(step.parameters.prompt, step.instruction),
-      getWorkflowCapability(step.capability).inputs,
-    ),
+    prompt: step.capability === 'video.seedance_reference'
+      ? asString(step.parameters.prompt, step.instruction)
+      : resolveWorkflowInputPromptTokens(
+          asString(step.parameters.prompt, step.instruction),
+          getWorkflowCapability(step.capability).inputs,
+        ),
+    referenceInputs: seedanceReferences,
     startImageUrl: inputUrl('reference_image') || inputUrl('start_image') || inputUrl('character_image') || inputUrl('portrait_image'),
     endImageUrl: inputUrl('end_image'),
     videoUrl: inputUrl('driver_video') || inputUrl('source_video'),
@@ -535,6 +598,7 @@ export async function executeQuickUseTemplate(
 
   try {
     throwIfCancelled(options.signal);
+    await validateSeedanceBrowserReferences(run.workflow as unknown as WorkflowDefinition, run.templateVersionId, options.values);
     const [definition, templateAssetUrls, stepResultAssets, resolvedValues] = await awaitWithCancellation(Promise.all([
       loadLockedQuickUseDefinition(run.templateId, run.templateVersionId),
       loadTemplateAssetUrls(run.templateId, run.templateVersionId),
@@ -644,7 +708,9 @@ export async function executeQuickUseTemplate(
           mediaType: 'video',
           videoUrl: result.videoUrl,
           videoDuration: result.duration,
-          videoMode: step.capability === 'video.motion_control'
+          videoMode: step.capability === 'video.seedance_reference'
+            ? 'seedance_reference'
+            : step.capability === 'video.motion_control'
             ? 'motion_control'
             : step.capability.startsWith('video.lip_sync_')
               ? 'lip_sync'
@@ -736,6 +802,9 @@ export async function executeQuickUseTemplate(
       }, resolvedValues);
       finalVideo = outcome.video;
       finalVideoError = outcome.error;
+      if (plan.steps.some((step) => step.capability === 'video.seedance_reference') && !finalVideo) {
+        throw new Error(finalVideoError || 'Your Seedance video was generated, but the final joined video is not ready. Please retry recovery from this run.');
+      }
     }
 
     const completed: QuickUseExecutionProgress = {

@@ -37,6 +37,7 @@ type AssetRow = {
   public_url: string | null;
   is_reusable: boolean;
   sort_order: number;
+  duration_seconds: number | null;
 };
 
 type WorkflowStep = {
@@ -152,7 +153,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .maybeSingle(),
         supabase
           .from('template_assets')
-          .select('id,asset_key,asset_type,generation_id,storage_bucket,storage_path,public_url,is_reusable,sort_order')
+          .select('id,asset_key,asset_type,generation_id,storage_bucket,storage_path,public_url,is_reusable,sort_order,duration_seconds')
           .eq('template_id', template.id)
           .eq('version_id', template.current_version_id)
           .order('sort_order', { ascending: true }),
@@ -393,6 +394,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           id: step.id,
           capability: step.capability,
           parameters: creditParameters(step.parameters),
+          seedanceLegacyPrice: step.capability === 'video.seedance_reference'
+            && template.id === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600'
+            && Number(step.parameters?.duration ?? 5) === 5
+            && (step.parameters?.quality ?? '480p') === '480p',
+          seedanceVideoInputs: step.capability === 'video.seedance_reference'
+            ? (step.inputs || []).filter((input) => input.assetType === 'video' && input.slot).map((input) => ({
+                slot: input.slot!,
+                durationSeconds: input.templateAssetId
+                  ? Number(assets.find((asset) => asset.id === input.templateAssetId)?.duration_seconds || 0)
+                  : 0,
+                required: input.slot === 'source_video' || Boolean(quickUseDefinition?.blocks.some((block) =>
+                  block.candidateId === `quick-use:input:${encodeURIComponent(step.id)}:${encodeURIComponent(input.slot)}` && block.required)),
+              }))
+            : undefined,
           imageInputs: (step.inputs || []).filter((input) => input.assetType === 'image' && input.slot).map((input) => ({
             slot: input.slot!,
             hasDefault: input.source === 'previous_step'

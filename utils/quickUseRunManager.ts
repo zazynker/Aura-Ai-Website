@@ -269,7 +269,67 @@ export async function recoverQuickUseRun(): Promise<void> {
       return;
     }
 
-    const run = await fetchTemplateRun(runId).catch(() => null);
+    let run = await fetchTemplateRun(runId).catch(() => null);
+    if (run && run.steps.length === 1 && run.steps[0].capability === 'video.seedance_reference' && run.steps[0].status !== 'completed') {
+      const { getPendingVideoJobs, pollPendingVideoJob, savePendingVideoJob } = await import('./generateService');
+      let pending = getPendingVideoJobs().find((job) => job.templateRunId === runId && job.mode === 'seedance_reference');
+      if (!pending) {
+        const { supabase } = await import('./supabase');
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData.session) {
+          const response = await fetch(`/api/seedance-run-job?runId=${encodeURIComponent(runId)}`, {
+            headers: { Authorization: `Bearer ${sessionData.session.access_token}` },
+          });
+          const payload = await response.json().catch(() => ({})) as { job?: { requestId?: string; createdAt?: string } | null };
+          if (response.ok && payload.job?.requestId) {
+            pending = {
+              clientJobId: `recovered-${runId}`,
+              userId: run.userId,
+              mode: 'seedance_reference',
+              requestId: payload.job.requestId,
+              endpoint: 'evolink/seedance-2.0-reference-to-video',
+              templateRunId: runId,
+              templateStepId: run.steps[0].stepId,
+              templateCapability: 'video.seedance_reference',
+              creditsUsed: run.steps[0].creditsUsed || 0,
+              createdAt: payload.job.createdAt ? Date.parse(payload.job.createdAt) : Date.now(),
+              updatedAt: Date.now(),
+            };
+            savePendingVideoJob(pending);
+          }
+        }
+      }
+      if (pending) {
+        setRun({
+          ...base,
+          progress: { runId, status: 'running', currentStep: 1, totalSteps: 1, stepTitle: 'Generating your video' },
+        });
+        const result = await pollPendingVideoJob(pending.requestId);
+        if (!result.success || !result.videoUrl) throw new Error(result.error || 'The Seedance generation is still pending. Reload to check this same job.');
+        const [{ saveGenerationToDb }, { completeTemplateRunStep }] = await Promise.all([import('./api'), import('./templateRunApi')]);
+        const { data: profile } = await (await import('./supabase')).supabase.from('users').select('plan').eq('id', pending.userId).maybeSingle();
+        const saved = await saveGenerationToDb({
+          userId: pending.userId,
+          templateId: base.templateId,
+          templateName: base.templateName,
+          imageUrl: result.videoUrl,
+          videoUrl: result.videoUrl,
+          mediaType: 'video',
+          videoMode: 'seedance_reference',
+          videoDuration: result.duration,
+          creditsUsed: result.creditsUsed || pending.creditsUsed || 0,
+          prompt: pending.prompt || '',
+          capability: 'video.seedance_reference',
+          requestId: pending.requestId,
+          templateRunId: runId,
+          templateStepId: pending.templateStepId,
+          templateCapability: 'video.seedance_reference',
+        }, profile?.plan === 'Pro' ? 'Pro' : 'Free');
+        if (saved.error || !saved.data) throw new Error(saved.error || 'Could not save the recovered video.');
+        await completeTemplateRunStep(runId, pending.templateStepId || run.steps[0].stepId, saved.data.id);
+        run = await fetchTemplateRun(runId);
+      }
+    }
     const everyStepDone = Boolean(run?.steps.length)
       && run!.steps.every((step) => step.status === 'completed');
 
@@ -327,7 +387,17 @@ export async function recoverQuickUseRun(): Promise<void> {
     });
   } catch (error) {
     console.error('Could not recover the previous Template run:', error);
-    sessionStorage.removeItem(STORAGE_KEY);
+    setRun({
+      ...base,
+      interrupted: true,
+      progress: {
+        runId,
+        status: 'failed',
+        currentStep: 0,
+        totalSteps: base.totalSteps,
+        error: error instanceof Error ? error.message : 'Could not recover this run. Reload to check its status again.',
+      },
+    });
   }
 }
 

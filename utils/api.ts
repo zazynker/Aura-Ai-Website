@@ -164,7 +164,7 @@ const dbToGeneration = (db: DbGeneration): import('../types').Generation => ({
   videoUrl: db.video_url || undefined,
   videoDuration: db.video_duration || undefined,
   videoAspectRatio: db.video_aspect_ratio || undefined,
-  videoMode: (db.video_mode as 'image_to_video' | 'motion_control' | 'lip_sync') || undefined,
+  videoMode: (db.video_mode as 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference') || undefined,
   audioUrl: db.audio_url || undefined,
   audioDuration: db.audio_duration_seconds || undefined,
   capability: db.capability as import('../workflows/types').WorkflowCapabilityKey | undefined,

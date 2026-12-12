@@ -158,7 +158,7 @@ export interface Generation {
   videoUrl?: string;
   videoDuration?: number;
   videoAspectRatio?: string;
-  videoMode?: 'image_to_video' | 'motion_control' | 'lip_sync';
+  videoMode?: 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference';
   audioUrl?: string;
   audioDuration?: number;
   capability?: WorkflowCapabilityKey;

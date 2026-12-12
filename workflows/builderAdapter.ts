@@ -15,6 +15,7 @@ export type BuilderFeatureType =
   | 'Replace Product'
   | 'Modify Image'
   | 'Image to Video'
+  | 'Seedance Reference to Video'
   | 'Motion Control'
   | 'Image Lip Sync'
   | 'Video Lip Sync'
@@ -57,6 +58,7 @@ export interface BuilderDraftStep {
     duration: string;
     resolution: string;
     generateAudio?: boolean;
+    aspectRatio?: string;
   };
   imageParams?: {
     model: 'gpt-image-2' | 'mj-v8.1';
@@ -98,6 +100,7 @@ export const BUILDER_FEATURE_TO_CAPABILITY: Record<
   'Replace Product': 'image.replace_product',
   'Modify Image': 'image.modify',
   'Image to Video': 'video.image_to_video',
+  'Seedance Reference to Video': 'video.seedance_reference',
   'Motion Control': 'video.motion_control',
   'Image Lip Sync': 'video.lip_sync_image',
   'Video Lip Sync': 'video.lip_sync_video',
@@ -226,6 +229,16 @@ function buildParameters(
       Number(parameters.duration ?? 3),
     )));
     parameters.resolution = step.videoParams?.resolution || '720p';
+    parameters.generateAudio = step.videoParams?.generateAudio ?? true;
+    parameters.outputCount = 1;
+  }
+
+  if (capabilityKey === 'video.seedance_reference') {
+    parameters.duration = Math.min(15, Math.max(4, parseDuration(step.videoParams?.duration, 5)));
+    parameters.quality = ['480p', '720p', '1080p'].includes(step.videoParams?.resolution || '')
+      ? step.videoParams!.resolution : '480p';
+    parameters.aspectRatio = ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(step.videoParams?.aspectRatio || '')
+      ? step.videoParams!.aspectRatio! : '9:16';
     parameters.generateAudio = step.videoParams?.generateAudio ?? true;
     parameters.outputCount = 1;
   }

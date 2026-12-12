@@ -63,7 +63,8 @@ const getVideoMode = (type: string): VideoMode | undefined => {
   return undefined;
 };
 
-const getTypeFromMode = (mode?: VideoMode) => {
+const getTypeFromMode = (mode?: Generation['videoMode']) => {
+  if (mode === 'seedance_reference') return 'Seedance Reference to Video';
   if (mode === 'image_to_video') return 'Image to Video';
   if (mode === 'motion_control') return 'Motion Control';
   if (mode === 'lip_sync') return 'Lip Sync';
@@ -73,10 +74,10 @@ const getTypeFromMode = (mode?: VideoMode) => {
 const generationToVideoResult = (generation: Generation): VideoResult | null => {
   if (generation.mediaType !== 'video' && !generation.videoUrl) return null;
 
-  const mode = generation.videoMode;
+  const mode = generation.videoMode === 'seedance_reference' ? undefined : generation.videoMode;
   return {
     id: generation.id,
-    type: getTypeFromMode(mode),
+    type: getTypeFromMode(generation.videoMode),
     model: 'Standard',
     resolution: 'Saved',
     prompt: generation.prompt || '',

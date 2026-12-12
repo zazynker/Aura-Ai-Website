@@ -8,7 +8,7 @@ import {
 import type { QuickUseInputValues } from '../components/template/TemplateExperienceModal';
 import type { TemplateQuickUseCreditStep } from './templateDetailApi';
 import type { QuickUseBlockDefinition } from '../workflows/quickUseTypes';
-import { SEEDANCE_CREDITS } from './seedancePricing';
+import { estimateSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from './seedancePricing';
 
 const asNumber = (value: unknown, fallback: number): number => (
   typeof value === 'number' && Number.isFinite(value) ? value : fallback
@@ -57,7 +57,18 @@ const estimateStepCredits = (step: TemplateQuickUseCreditStep, values: QuickUseI
   if (step.capability === 'image.change_ratio' || step.capability === 'image.enhance') return estimateCredits('1K', outputCount);
   if (step.capability === 'image.upscale') return estimateCredits(asString(parameters.resolution, '2K') as Resolution, 1);
   if (step.capability === 'video.image_to_video') return estimateVideoCredits({ mode: 'image_to_video', duration: asNumber(parameters.duration, 3), resolution: asString(parameters.resolution, '720p') === '1080p' ? '1080p' : '720p', generateAudio: asBoolean(parameters.generateAudio, true) });
-  if (step.capability === 'video.seedance_reference') return SEEDANCE_CREDITS;
+  if (step.capability === 'video.seedance_reference') {
+    const videos = step.seedanceVideoInputs || [];
+    const hasUserVideo = videos.some((input) => {
+      const candidateId = `quick-use:input:${encodeURIComponent(step.id)}:${encodeURIComponent(input.slot)}`;
+      return values[candidateId] instanceof File || (input.durationSeconds <= 0 && input.required);
+    });
+    const fixedSeconds = videos.reduce((total, input) => total + input.durationSeconds, 0);
+    if (step.seedanceLegacyPrice && !hasUserVideo && fixedSeconds <= 7) return SEEDANCE_CREDITS;
+    const quality = ['480p', '720p', '1080p'].includes(String(parameters.quality))
+      ? parameters.quality as SeedanceQuality : '480p';
+    return estimateSeedanceCredits(asNumber(parameters.duration, 5), hasUserVideo ? 15 : fixedSeconds, quality);
+  }
   if (step.capability === 'video.motion_control') return estimateVideoCredits({ mode: 'motion_control', duration: asNumber(parameters.duration, 5), resolution: asString(parameters.resolution, '720p') === '1080p' ? '1080p' : '720p' });
   if (step.capability === 'video.lip_sync_image' || step.capability === 'video.lip_sync_video') return estimateVideoCredits({ mode: 'lip_sync', duration: asNumber(parameters.duration, 5), lipSyncInput: step.capability === 'video.lip_sync_image' ? 'image' : 'video' });
   if (step.capability === 'audio.text_to_speech') {

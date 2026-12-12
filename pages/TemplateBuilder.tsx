@@ -73,6 +73,7 @@ import {
   serializeDialogueValue,
 } from '../workflows/dialoguePrompt';
 import { AdminDialogueEditor } from '../components/template/AdminDialogueEditor';
+import { estimateSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing';
 
 type WorkflowGeneration = Generation;
 
@@ -168,6 +169,7 @@ const resultPersistenceKeys = (step: WorkflowStep): string[] => [
 
 const VIDEO_FEATURES: FeatureType[] = [
   'Image to Video',
+  'Seedance Reference to Video',
   'Motion Control',
   'Image Lip Sync',
   'Video Lip Sync',
@@ -1466,8 +1468,8 @@ export const TemplateBuilder = () => {
     });
   };
 
-  const addMaterial = () => {
-    const slot = addableMaterialSlots[0];
+  const addMaterial = (slotKey?: string) => {
+    const slot = addableMaterialSlots.find((candidate) => candidate.key === slotKey) || addableMaterialSlots[0];
     if (!slot || !activeCapability || !activeWorkflowStep) return;
     const bindingBySlot = new Map<string, BuilderInputSelection>(
       activeWorkflowStep.inputs.map((input) => [input.slot, { ...input } as BuilderInputSelection]),
@@ -1485,7 +1487,7 @@ export const TemplateBuilder = () => {
           id: `material-${stableTextHash(`${activeStep.id}:${slot.key}`)}`,
           type: slot.assetType === 'image' ? 'Image' : slot.assetType === 'video' ? 'Video' : 'Audio',
           url: null,
-          allowDownload: true,
+          allowDownload: activeStep.feature !== 'Seedance Reference to Video',
           inputSlot: slot.key,
         },
       ],
@@ -1641,6 +1643,12 @@ export const TemplateBuilder = () => {
         file,
         material.type.toLowerCase() as 'image' | 'video' | 'audio',
       );
+      if (activeStep.feature === 'Seedance Reference to Video') {
+        const slot = getWorkflowCapability('video.seedance_reference').inputs.find((input) => input.key === material.inputSlot);
+        if (slot && !slot.acceptedMimeTypes.includes(file.type)) {
+          throw new Error(`${slot.label} must be ${slot.acceptedMimeTypes.join(' / ')}.`);
+        }
+      }
     } catch (error) {
       addToast('error', error instanceof Error ? error.message : 'This material file is not supported.');
       return;
@@ -1822,6 +1830,7 @@ export const TemplateBuilder = () => {
       return CAPABILITY_TO_BUILDER_FEATURE[generation.capability] ?? null;
     }
     if (generation.videoMode === 'image_to_video') return 'Image to Video';
+    if (generation.videoMode === 'seedance_reference') return 'Seedance Reference to Video';
     if (generation.videoMode === 'motion_control') return 'Motion Control';
     if (generation.videoMode === 'lip_sync') {
       const sourceAsset = generation.inputAssets?.find(
@@ -2852,6 +2861,7 @@ export const TemplateBuilder = () => {
                   'Replace Product',
                   'Modify Image',
                   'Image to Video',
+                  'Seedance Reference to Video',
                   'Motion Control',
                   'Image Lip Sync',
                   'Video Lip Sync',
@@ -2863,12 +2873,17 @@ export const TemplateBuilder = () => {
                       feature,
                       materials: feature === 'Text to Speech'
                         ? []
-                        : ensureRequiredMaterialCards(activeStep.id, feature, activeStep.materials),
+                        : ensureRequiredMaterialCards(activeStep.id, feature, activeStep.materials)
+                            .map((material) => feature === 'Seedance Reference to Video'
+                              ? { ...material, allowDownload: false }
+                              : material),
                       inputBindings: undefined,
-                      videoParams: feature === 'Image to Video'
-                        ? activeStep.feature === 'Image to Video' && activeStep.videoParams
+                      videoParams: feature === 'Image to Video' || feature === 'Seedance Reference to Video'
+                        ? activeStep.feature === feature && activeStep.videoParams
                           ? activeStep.videoParams
-                          : { duration: '3s', resolution: '720p', generateAudio: true }
+                          : feature === 'Seedance Reference to Video'
+                            ? { duration: '5s', resolution: '480p', aspectRatio: '9:16', generateAudio: true }
+                            : { duration: '3s', resolution: '720p', generateAudio: true }
                         : undefined,
                       imageParams: feature === 'Image Generation'
                         ? activeStep.feature === 'Image Generation' && activeStep.imageParams
@@ -2900,16 +2915,22 @@ export const TemplateBuilder = () => {
                   <span className="w-6 h-6 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center text-sm">3</span>
                   Materials I Uploaded
                 </h3>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={addMaterial}
-                  disabled={addableMaterialSlots.length === 0}
-                  title={addableMaterialSlots.length === 0 ? 'Every available workflow input is already routed or assigned.' : `Add ${addableMaterialSlots[0]?.label}`}
-                >
-                  <Plus className="w-4 h-4 mr-2" />
-                  {addableMaterialSlots.length === 0 ? 'All inputs assigned' : 'Add Material'}
-                </Button>
+                {activeStep.feature === 'Seedance Reference to Video' ? (
+                  <select
+                    value=""
+                    onChange={(event) => addMaterial(event.target.value)}
+                    disabled={addableMaterialSlots.length === 0}
+                    className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="">+ Add reference</option>
+                    {addableMaterialSlots.map((slot) => <option key={slot.key} value={slot.key}>{slot.label}</option>)}
+                  </select>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => addMaterial()} disabled={addableMaterialSlots.length === 0} title={addableMaterialSlots.length === 0 ? 'Every available workflow input is already routed or assigned.' : `Add ${addableMaterialSlots[0]?.label}`}>
+                    <Plus className="w-4 h-4 mr-2" />
+                    {addableMaterialSlots.length === 0 ? 'All inputs assigned' : 'Add Material'}
+                  </Button>
+                )}
               </div>
 
               {inputRoutingOptions.length > 0 && (
@@ -3406,8 +3427,25 @@ export const TemplateBuilder = () => {
                   )}
                 </div>
 
-                {activeStep.feature === 'Image to Video' && (
+                {(activeStep.feature === 'Image to Video' || activeStep.feature === 'Seedance Reference to Video') && (
                   <div className="space-y-5 rounded-xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-700 dark:bg-slate-800/30">
+                    {activeStep.feature === 'Seedance Reference to Video' && (
+                      <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                        <p>Upload the source video in Materials. Add image, video or audio reference cards as needed, then choose which ones users may replace below. The fixed opening clip belongs in Final timeline, not in the Seedance request.</p>
+                        {(() => {
+                          const seconds = activeStep.materials
+                            .filter((material) => material.type === 'Video' && material.inputSlot?.match(/^(source_video|reference_video_\d+)$/))
+                            .reduce((sum, material) => sum + Number(persistedMaterials[material.id]?.durationSeconds || 0), 0);
+                          if (seconds < 2) return <p className="font-medium text-amber-700">Save a draft with your reference video to see the credit estimate.</p>;
+                          const duration = Math.max(4, getImageToVideoDuration(activeStep.videoParams?.duration));
+                          const quality = (activeStep.videoParams?.resolution || '480p') as SeedanceQuality;
+                          const credits = draftIdentity?.templateId === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600' && duration === 5 && quality === '480p'
+                            ? SEEDANCE_CREDITS
+                            : estimateSeedanceCredits(duration, seconds, quality);
+                          return <p className="rounded-lg bg-white px-3 py-2 font-medium text-slate-800 dark:bg-slate-900 dark:text-slate-100">Estimated generation price: {credits} credits · {seconds.toFixed(1)}s reference + {duration}s output · {quality}. If a user replaces/adds a video, the final quote may rise and is shown before payment. The fixed opening is not sent to Seedance.</p>;
+                        })()}
+                      </div>
+                    )}
                     <div>
                       <label className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
                         Duration
@@ -3416,10 +3454,10 @@ export const TemplateBuilder = () => {
                         </span>
                       </label>
                       <div className="flex items-center gap-3">
-                        <span className="text-xs font-medium text-slate-400">3s</span>
+                        <span className="text-xs font-medium text-slate-400">{activeStep.feature === 'Seedance Reference to Video' ? '4s' : '3s'}</span>
                         <input
                           type="range"
-                          min="3"
+                          min={activeStep.feature === 'Seedance Reference to Video' ? '4' : '3'}
                           max="15"
                           step="1"
                           value={getImageToVideoDuration(activeStep.videoParams?.duration)}
@@ -3436,7 +3474,7 @@ export const TemplateBuilder = () => {
                       <div>
                         <label className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">Resolution</label>
                         <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800/60">
-                          {['720p', '1080p'].map((resolution) => (
+                          {(activeStep.feature === 'Seedance Reference to Video' ? ['480p', '720p', '1080p'] : ['720p', '1080p']).map((resolution) => (
                             <button
                               key={resolution}
                               type="button"
@@ -3452,6 +3490,13 @@ export const TemplateBuilder = () => {
                           ))}
                         </div>
                       </div>
+                      {activeStep.feature === 'Seedance Reference to Video' && (
+                        <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Aspect ratio
+                          <select value={activeStep.videoParams?.aspectRatio || '9:16'} onChange={(event) => updateImageToVideoSettings({ aspectRatio: event.target.value })} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900">
+                            {['adaptive', '9:16', '16:9', '1:1', '3:4', '4:3', '21:9'].map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}
+                          </select>
+                        </label>
+                      )}
                       <label className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 transition-colors ${
                         (activeStep.videoParams?.generateAudio ?? true)
                           ? 'border-green-400 bg-green-50/80 dark:border-green-400/70 dark:bg-green-500/10'
