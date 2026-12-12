@@ -787,23 +787,26 @@ export async function executeQuickUseTemplate(
       (definition.timeline?.enabled && definition.timeline.videoClips.length > 0)
       || selectFinalVideoStepIds(plan, definition).length > 0
     ) {
+      const singleClip = definition.timeline?.enabled
+        && definition.timeline.videoClips.length === 1
+        && definition.timeline.audioClips.length === 0;
       throwIfCancelled(options.signal);
       report({
         status: 'assembling',
         currentStep: plan.steps.length,
-        stepTitle: 'Joining your shots',
+        stepTitle: singleClip ? 'Saving your video' : 'Joining your shots',
       });
       const outcome = await resolveFinalVideo(run.id, options.signal, (phase) => {
         report({
           status: 'assembling',
           currentStep: plan.steps.length,
-          stepTitle: ASSEMBLY_PHASE_LABELS[phase],
+          stepTitle: singleClip && phase === 'merging' ? 'Saving your video' : ASSEMBLY_PHASE_LABELS[phase],
         });
       }, resolvedValues);
       finalVideo = outcome.video;
       finalVideoError = outcome.error;
       if (plan.steps.some((step) => step.capability === 'video.seedance_reference') && !finalVideo) {
-        throw new Error(finalVideoError || 'Your Seedance video was generated, but the final joined video is not ready. Please retry recovery from this run.');
+        throw new Error(finalVideoError || 'Your Seedance video was generated, but the final video is not ready. Please retry recovery from this run.');
       }
     }
 
