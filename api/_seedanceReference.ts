@@ -122,6 +122,40 @@ export async function prepareSeedanceTemplateRequest(
     if (replacement) {
       url = checkedUploadUrl(replacement, storageUrl, userId, type);
       if (type === 'video') hasUserVideo = true;
+    } else if (input.source === 'previous_step') {
+      if (!input.fromStepId) throw new Error(`The upstream reference ${input.slot} has no source step.`);
+      const sourceStep = workflow.steps.find((item) => item.id === input.fromStepId);
+      if (!sourceStep || sourceStep.order >= step.order || sourceStep.output.assetType !== type) {
+        throw new Error(`The upstream reference ${input.slot} is invalid.`);
+      }
+      const { data: runStep, error: runStepError } = await supabase.from('template_run_steps')
+        .select('status,generation_id,result_url')
+        .eq('run_id', runId).eq('step_id', input.fromStepId).maybeSingle();
+      if (runStepError || runStep?.status !== 'completed') {
+        throw new Error(`The upstream reference ${input.slot} is not ready.`);
+      }
+      let upstreamSeconds = Number(sourceStep.parameters.duration);
+      if (runStep.generation_id) {
+        const { data: generation, error: generationError } = await supabase.from('generations')
+          .select('user_id,template_run_id,template_step_id,image_url,video_url,audio_url,video_duration')
+          .eq('id', runStep.generation_id).eq('user_id', userId).maybeSingle();
+        if (generationError || !generation || generation.template_run_id !== runId || generation.template_step_id !== input.fromStepId) {
+          throw new Error(`The upstream result ${input.slot} could not be verified.`);
+        }
+        url = type === 'video' ? generation.video_url || generation.image_url
+          : type === 'audio' ? generation.audio_url || generation.image_url
+            : generation.image_url;
+        if (type === 'video' && Number(generation.video_duration) > 0) upstreamSeconds = Number(generation.video_duration);
+      } else {
+        url = runStep.result_url || undefined;
+      }
+      if (!url || new URL(url).protocol !== 'https:') throw new Error(`The upstream reference ${input.slot} has no usable result.`);
+      if (type === 'video') {
+        if (!Number.isFinite(upstreamSeconds) || upstreamSeconds < 2 || upstreamSeconds > 15) {
+          throw new Error(`The upstream video ${input.slot} must be 2–15 seconds.`);
+        }
+        fixedVideoSeconds += upstreamSeconds;
+      }
     } else if (input.source === 'template_asset' && input.templateAssetId) {
       const { data: asset, error: assetError } = await supabase.from('template_assets')
         .select('asset_type,mime_type,storage_bucket,storage_path,public_url,duration_seconds')
