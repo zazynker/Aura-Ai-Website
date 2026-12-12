@@ -218,6 +218,15 @@ async function readVideo(file: File): Promise<HTMLVideoElement> {
   });
 }
 
+export async function readTemplateVideoDuration(file: File): Promise<number> {
+  const video = await readVideo(file);
+  try {
+    return video.duration;
+  } finally {
+    URL.revokeObjectURL(video.src);
+  }
+}
+
 async function waitForDecodedVideoFrame(
   video: HTMLVideoElement,
   requestedTime: number,

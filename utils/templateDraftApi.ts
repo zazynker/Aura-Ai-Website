@@ -1383,6 +1383,13 @@ export async function submitTemplateForReview(
       if (source?.source !== 'template_asset' || !sourceAsset || sourceAsset.asset_type !== 'video') {
         throw new Error('Upload a fixed Seedance reference video in Materials before publishing.');
       }
+      const sourceSeconds = Number(sourceAsset.duration_seconds);
+      if (!Number.isFinite(sourceSeconds) || sourceSeconds < 4 || sourceSeconds > 15) {
+        throw new Error('Seedance source video must be 4–15 seconds so the output can match its length.');
+      }
+      if (Number(step.parameters.duration) !== Math.round(sourceSeconds)) {
+        throw new Error('Seedance output duration must match the reference video. Reopen the Builder draft and save it again.');
+      }
       const videoInputs = step.inputs.filter((input) => input.assetType === 'video' && input.source === 'template_asset');
       const referenceSeconds = videoInputs.reduce((seconds, input) => seconds + Number(assets?.find((asset) => asset.id === input.templateAssetId)?.duration_seconds || 0), 0);
       if (referenceSeconds < 2 || referenceSeconds > 15 || videoInputs.some((input) => {

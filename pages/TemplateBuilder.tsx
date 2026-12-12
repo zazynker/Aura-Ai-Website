@@ -32,6 +32,7 @@ import {
   TEMPLATE_UPLOAD_LIMITS,
   validateTemplateCoverFile,
   validateTemplateMaterialFile,
+  readTemplateVideoDuration,
   type UploadedTemplateCover,
   type UploadedTemplateObject,
 } from '../utils/templateStorage';
@@ -417,6 +418,7 @@ export const TemplateBuilder = () => {
   const [persistedResults, setPersistedResults] = useState<PersistedResultMap>({});
   const [persistedResultPosters, setPersistedResultPosters] = useState<PersistedResultPosterMap>({});
   const [materialFiles, setMaterialFiles] = useState<Record<string, File>>({});
+  const [pendingVideoSeconds, setPendingVideoSeconds] = useState<Record<string, number>>({});
   const [persistedMaterials, setPersistedMaterials] = useState<PersistedMaterialMap>({});
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const [reviewState, setReviewState] = useState<'idle' | 'submitting' | 'submitted' | 'failed'>('idle');
@@ -476,6 +478,7 @@ export const TemplateBuilder = () => {
         setResultFiles({});
         setPersistedMaterials(draft.materials);
         setMaterialFiles({});
+        setPendingVideoSeconds({});
         setQuickUseDefinition(draft.quickUseDefinition ? withQuickUseDefaults(draft.quickUseDefinition) : null);
         setPersistedTimelineAssets(draft.timelineAssets);
         setTimelineAssetUrls(draft.timelineAssetUrls);
@@ -496,6 +499,21 @@ export const TemplateBuilder = () => {
   }, [requestedTemplateId, user, addToast]);
 
   const activeStep = steps.find(s => s.id === activeStepId) || steps[0];
+  const seedanceSourceMaterial = activeStep.feature === 'Seedance Reference to Video'
+    ? activeStep.materials.find((material) => material.inputSlot === 'source_video') : undefined;
+  const seedanceSourceSeconds = seedanceSourceMaterial?.url
+    ? pendingVideoSeconds[seedanceSourceMaterial.id]
+      ?? Number(persistedMaterials[seedanceSourceMaterial.id]?.durationSeconds || 0)
+    : 0;
+  useEffect(() => {
+    if (activeStep.feature !== 'Seedance Reference to Video' || seedanceSourceSeconds < 4 || seedanceSourceSeconds > 15) return;
+    const duration = `${Math.round(seedanceSourceSeconds)}s`;
+    if (activeStep.videoParams?.duration === duration) return;
+    setSteps((current) => current.map((step) => step.id === activeStep.id
+      ? { ...step, videoParams: { ...step.videoParams, duration, resolution: step.videoParams?.resolution || '480p' } }
+      : step));
+    setSaveState('idle');
+  }, [activeStep.id, activeStep.feature, activeStep.videoParams?.duration, seedanceSourceSeconds]);
   const workflowConversion = useMemo(
     () => convertAndValidateBuilderWorkflow(steps),
     [steps],
@@ -897,7 +915,7 @@ export const TemplateBuilder = () => {
   const updateActiveStep = (updates: Partial<WorkflowStep>) => {
     setBuilderError(null);
     setSaveState('idle');
-    setSteps(steps.map(s => s.id === activeStepId ? { ...s, ...updates } : s));
+    setSteps((current) => current.map(s => s.id === activeStepId ? { ...s, ...updates } : s));
   };
 
   const ensureAdminDefinition = (
@@ -1635,7 +1653,7 @@ export const TemplateBuilder = () => {
     }
   };
 
-  const handleMaterialUpload = (materialId: string, file?: File) => {
+  const handleMaterialUpload = async (materialId: string, file?: File) => {
     if (!file) return;
     const material = activeStep.materials.find((item) => item.id === materialId);
     if (!material) return;
@@ -1648,6 +1666,19 @@ export const TemplateBuilder = () => {
         const slot = getWorkflowCapability('video.seedance_reference').inputs.find((input) => input.key === material.inputSlot);
         if (slot && !slot.acceptedMimeTypes.includes(file.type)) {
           throw new Error(`${slot.label} must be ${slot.acceptedMimeTypes.join(' / ')}.`);
+        }
+        if (material.type === 'Video') {
+          const seconds = await readTemplateVideoDuration(file);
+          if (!Number.isFinite(seconds) || seconds < (material.inputSlot === 'source_video' ? 4 : 2) || seconds > 15) {
+            throw new Error(material.inputSlot === 'source_video'
+              ? 'Seedance source video must be 4–15 seconds so the output can match its length.'
+              : 'Each Seedance reference video must be 2–15 seconds.');
+          }
+          const otherSeconds = activeStep.materials
+            .filter((item) => item.id !== materialId && item.type === 'Video' && item.url)
+            .reduce((sum, item) => sum + (pendingVideoSeconds[item.id] ?? Number(persistedMaterials[item.id]?.durationSeconds || 0)), 0);
+          if (otherSeconds + seconds > 15) throw new Error('Seedance reference videos may total at most 15 seconds.');
+          setPendingVideoSeconds((current) => ({ ...current, [materialId]: seconds }));
         }
       }
     } catch (error) {
@@ -2359,6 +2390,7 @@ export const TemplateBuilder = () => {
     setPersistedResultPosters({});
     setMaterialFiles({});
     setPersistedMaterials({});
+    setPendingVideoSeconds({});
     setQuickUseDefinition(null);
     setIsAdminTemplateMode(false);
     setPromptVariableSelection(null);
@@ -2710,6 +2742,11 @@ export const TemplateBuilder = () => {
                   + Add another result
                 </button>
               </h3>
+              {activeStep.feature === 'Seedance Reference to Video' && (
+                <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                  This is a sample result for preview or reuse, not the video sent to Seedance. Upload the 4–15s source in Materials → Reference video below.
+                </p>
+              )}
               <input
                 ref={resultFileInputRef}
                 type="file"
@@ -3454,12 +3491,17 @@ export const TemplateBuilder = () => {
                                 }}
                                 className="ml-2 w-24 rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800" />
                             </label>
-                            <p className="mt-1 text-[11px] text-slate-500">Automatic {baseCredits} {activeStep.videoParams?.priceAdjustmentCredits ? `${activeStep.videoParams.priceAdjustmentCredits > 0 ? '+' : ''}${activeStep.videoParams.priceAdjustmentCredits} manual adjustment` : '(no adjustment)'} · {seconds.toFixed(1)}s reference + {duration}s output · {quality}. Changing duration or reference length still changes the price. If a user replaces/adds a video, the final quote may rise and is shown before payment. The fixed opening is not sent to Seedance.</p>
+                            <p className="mt-1 text-[11px] text-slate-500">Automatic {baseCredits} {activeStep.videoParams?.priceAdjustmentCredits ? `${activeStep.videoParams.priceAdjustmentCredits > 0 ? '+' : ''}${activeStep.videoParams.priceAdjustmentCredits} manual adjustment` : '(no adjustment)'} · {seconds.toFixed(1)}s reference + {duration}s output · {quality}. Replacing the reference video changes the automatic duration and price. The fixed opening is not sent to Seedance.</p>
                           </div>;
                         })()}
                       </div>
                     )}
-                    <div>
+                    {activeStep.feature === 'Seedance Reference to Video' ? (
+                      <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900 dark:border-green-500/30 dark:bg-green-500/10 dark:text-green-200">
+                        <span className="font-medium">AI output duration: {seedanceSourceSeconds >= 4 ? `${Math.round(seedanceSourceSeconds)}s` : 'waiting for reference video'}</span>
+                        <p className="mt-1 text-xs">Automatically matches the source reference video (rounded to whole seconds). Upload a 4–15s video in Materials; the fixed opening clip is separate.</p>
+                      </div>
+                    ) : <div>
                       <label className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
                         Duration
                         <span className="font-normal text-green-700 dark:text-green-300">
@@ -3467,10 +3509,10 @@ export const TemplateBuilder = () => {
                         </span>
                       </label>
                       <div className="flex items-center gap-3">
-                        <span className="text-xs font-medium text-slate-400">{activeStep.feature === 'Seedance Reference to Video' ? '4s' : '3s'}</span>
+                        <span className="text-xs font-medium text-slate-400">3s</span>
                         <input
                           type="range"
-                          min={activeStep.feature === 'Seedance Reference to Video' ? '4' : '3'}
+                          min="3"
                           max="15"
                           step="1"
                           value={getImageToVideoDuration(activeStep.videoParams?.duration)}
@@ -3482,7 +3524,7 @@ export const TemplateBuilder = () => {
                         />
                         <span className="text-xs font-medium text-slate-400">15s</span>
                       </div>
-                    </div>
+                    </div>}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <label className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">Resolution</label>
