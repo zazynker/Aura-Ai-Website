@@ -137,9 +137,9 @@ export async function prepareSeedanceTemplateRequest(
       let upstreamSeconds = Number(sourceStep.parameters.duration);
       if (runStep.generation_id) {
         const { data: generation, error: generationError } = await supabase.from('generations')
-          .select('user_id,template_run_id,template_step_id,image_url,video_url,audio_url,video_duration')
+          .select('user_id,template_run_id,image_url,video_url,audio_url,video_duration')
           .eq('id', runStep.generation_id).eq('user_id', userId).maybeSingle();
-        if (generationError || !generation || generation.template_run_id !== runId || generation.template_step_id !== input.fromStepId) {
+        if (generationError || !generation || generation.template_run_id !== runId) {
           throw new Error(`The upstream result ${input.slot} could not be verified.`);
         }
         url = type === 'video' ? generation.video_url || generation.image_url
