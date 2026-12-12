@@ -73,7 +73,7 @@ import {
   serializeDialogueValue,
 } from '../workflows/dialoguePrompt';
 import { AdminDialogueEditor } from '../components/template/AdminDialogueEditor';
-import { estimateSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing';
+import { estimateSeedanceCredits, priceSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing';
 
 type WorkflowGeneration = Generation;
 
@@ -1276,6 +1276,7 @@ export const TemplateBuilder = () => {
   ) => {
     updateActiveStep({
       videoParams: {
+        ...activeStep.videoParams,
         duration: activeStep.videoParams?.duration || '3s',
         resolution: activeStep.videoParams?.resolution || '720p',
         generateAudio: activeStep.videoParams?.generateAudio ?? true,
@@ -3439,10 +3440,22 @@ export const TemplateBuilder = () => {
                           if (seconds < 2) return <p className="font-medium text-amber-700">Save a draft with your reference video to see the credit estimate.</p>;
                           const duration = Math.max(4, getImageToVideoDuration(activeStep.videoParams?.duration));
                           const quality = (activeStep.videoParams?.resolution || '480p') as SeedanceQuality;
-                          const credits = draftIdentity?.templateId === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600' && duration === 5 && quality === '480p'
+                          const baseCredits = draftIdentity?.templateId === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600' && duration === 5 && quality === '480p' && seconds <= 7
                             ? SEEDANCE_CREDITS
                             : estimateSeedanceCredits(duration, seconds, quality);
-                          return <p className="rounded-lg bg-white px-3 py-2 font-medium text-slate-800 dark:bg-slate-900 dark:text-slate-100">Estimated generation price: {credits} credits · {seconds.toFixed(1)}s reference + {duration}s output · {quality}. If a user replaces/adds a video, the final quote may rise and is shown before payment. The fixed opening is not sent to Seedance.</p>;
+                          const credits = priceSeedanceCredits(baseCredits, activeStep.videoParams?.priceAdjustmentCredits);
+                          return <div className="rounded-lg bg-white px-3 py-2 text-slate-800 dark:bg-slate-900 dark:text-slate-100">
+                            <label className="font-medium">Customer price for these settings (credits)
+                              <input type="number" min="1" max={baseCredits + 10000} step="1" value={credits}
+                                onChange={(event) => {
+                                  if (!event.target.value) return;
+                                  const target = Math.max(1, Math.trunc(Number(event.target.value) || 1));
+                                  updateImageToVideoSettings({ priceAdjustmentCredits: Math.max(-1000, Math.min(10000, target - baseCredits)) });
+                                }}
+                                className="ml-2 w-24 rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800" />
+                            </label>
+                            <p className="mt-1 text-[11px] text-slate-500">Automatic {baseCredits} {activeStep.videoParams?.priceAdjustmentCredits ? `${activeStep.videoParams.priceAdjustmentCredits > 0 ? '+' : ''}${activeStep.videoParams.priceAdjustmentCredits} manual adjustment` : '(no adjustment)'} · {seconds.toFixed(1)}s reference + {duration}s output · {quality}. Changing duration or reference length still changes the price. If a user replaces/adds a video, the final quote may rise and is shown before payment. The fixed opening is not sent to Seedance.</p>
+                          </div>;
                         })()}
                       </div>
                     )}

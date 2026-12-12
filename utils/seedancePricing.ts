@@ -19,3 +19,10 @@ export function estimateSeedanceCredits(
   const billedSeconds = Math.max(referenceVideoSeconds, outputSeconds) + outputSeconds;
   return Math.ceil(rate * billedSeconds * 195 - 1e-9);
 }
+
+/** Admin adjustment is added to the duration-based quote, not a fixed price. */
+export function priceSeedanceCredits(baseCredits: number, adjustment: unknown): number {
+  const amount = typeof adjustment === 'number' && Number.isInteger(adjustment)
+    && adjustment >= -1000 && adjustment <= 10000 ? adjustment : 0;
+  return Math.max(1, baseCredits + amount);
+}

@@ -59,6 +59,7 @@ export interface BuilderDraftStep {
     resolution: string;
     generateAudio?: boolean;
     aspectRatio?: string;
+    priceAdjustmentCredits?: number;
   };
   imageParams?: {
     model: 'gpt-image-2' | 'mj-v8.1';
@@ -240,6 +241,7 @@ function buildParameters(
     parameters.aspectRatio = ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(step.videoParams?.aspectRatio || '')
       ? step.videoParams!.aspectRatio! : '9:16';
     parameters.generateAudio = step.videoParams?.generateAudio ?? true;
+    parameters.priceAdjustmentCredits = step.videoParams?.priceAdjustmentCredits ?? 0;
     parameters.outputCount = 1;
   }
 

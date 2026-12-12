@@ -8,7 +8,7 @@ import {
 import type { QuickUseInputValues } from '../components/template/TemplateExperienceModal';
 import type { TemplateQuickUseCreditStep } from './templateDetailApi';
 import type { QuickUseBlockDefinition } from '../workflows/quickUseTypes';
-import { estimateSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from './seedancePricing';
+import { estimateSeedanceCredits, priceSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from './seedancePricing';
 
 const asNumber = (value: unknown, fallback: number): number => (
   typeof value === 'number' && Number.isFinite(value) ? value : fallback
@@ -64,10 +64,13 @@ const estimateStepCredits = (step: TemplateQuickUseCreditStep, values: QuickUseI
       return values[candidateId] instanceof File || (input.durationSeconds <= 0 && input.required);
     });
     const fixedSeconds = videos.reduce((total, input) => total + input.durationSeconds, 0);
-    if (step.seedanceLegacyPrice && !hasUserVideo && fixedSeconds <= 7) return SEEDANCE_CREDITS;
     const quality = ['480p', '720p', '1080p'].includes(String(parameters.quality))
       ? parameters.quality as SeedanceQuality : '480p';
-    return estimateSeedanceCredits(asNumber(parameters.duration, 5), hasUserVideo ? 15 : fixedSeconds, quality);
+    const duration = asNumber(parameters.duration, 5);
+    const base = step.seedanceLegacyPrice && duration === 5 && quality === '480p' && !hasUserVideo && fixedSeconds <= 7
+      ? SEEDANCE_CREDITS
+      : estimateSeedanceCredits(duration, hasUserVideo ? 15 : fixedSeconds, quality);
+    return priceSeedanceCredits(base, parameters.priceAdjustmentCredits);
   }
   if (step.capability === 'video.motion_control') return estimateVideoCredits({ mode: 'motion_control', duration: asNumber(parameters.duration, 5), resolution: asString(parameters.resolution, '720p') === '1080p' ? '1080p' : '720p' });
   if (step.capability === 'video.lip_sync_image' || step.capability === 'video.lip_sync_video') return estimateVideoCredits({ mode: 'lip_sync', duration: asNumber(parameters.duration, 5), lipSyncInput: step.capability === 'video.lip_sync_image' ? 'image' : 'video' });

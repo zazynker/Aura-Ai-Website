@@ -90,7 +90,7 @@ function safeSettings(
 
 const creditParameters = (parameters: Record<string, unknown> | undefined) => Object.fromEntries(
   Object.entries(parameters || {}).filter(([key, value]) => (
-    ['model', 'quality', 'resolution', 'ratio', 'outputCount', 'duration', 'generateAudio'].includes(key)
+    ['model', 'quality', 'resolution', 'ratio', 'outputCount', 'duration', 'generateAudio', 'priceAdjustmentCredits'].includes(key)
     && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
   )),
 );

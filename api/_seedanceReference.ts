@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WorkflowDefinition, WorkflowStep } from '../workflows/types.js';
 import type { QuickUseDefinition } from '../workflows/quickUseTypes.js';
-import { estimateSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing.js';
+import { estimateSeedanceCredits, priceSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing.js';
 
 export { SEEDANCE_CREDITS };
 export const SEEDANCE_TEMPLATE_ID = '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600';
@@ -199,9 +199,10 @@ export async function prepareSeedanceTemplateRequest(
   const videoSecondsForQuote = hasUserVideo ? 15 : fixedVideoSeconds;
   const legacyPrice = run.template_id === SEEDANCE_TEMPLATE_ID
     && duration === 5 && quality === '480p' && !hasUserVideo && fixedVideoSeconds <= 7;
-  const credits = legacyPrice
+  const baseCredits = legacyPrice
     ? SEEDANCE_CREDITS
     : estimateSeedanceCredits(duration, videoSecondsForQuote, quality as SeedanceQuality);
+  const credits = priceSeedanceCredits(baseCredits, step.parameters.priceAdjustmentCredits);
   return {
     credits,
     payload: {

@@ -485,6 +485,8 @@ export const WORKFLOW_CAPABILITIES: Record<
       { key: 'aspectRatio', label: 'Aspect ratio', type: 'enum', required: false, editable: false,
         defaultValue: '9:16', enumValues: ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] },
       { key: 'generateAudio', label: 'Generate audio', type: 'boolean', required: false, editable: false, defaultValue: true },
+      { key: 'priceAdjustmentCredits', label: 'Admin price adjustment', type: 'number', required: false, editable: false,
+        defaultValue: 0, min: -1000, max: 10000, step: 1 },
       { key: 'outputCount', label: 'Outputs', type: 'number', required: true, editable: false,
         defaultValue: 1, min: 1, max: 1 },
     ],
