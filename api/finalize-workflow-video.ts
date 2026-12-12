@@ -1286,21 +1286,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     };
 
     if (!state) {
+      const singleClipPassThrough = Boolean(timeline && clipUrls.length === 1 && audioClips.length === 0 && !hasRetimedClips);
       // First invocation for this run: decide the frame, then work out which
       // clips actually need padding. Probing is a handful of fast calls.
-      const sizes = await Promise.all(clipUrls.map(probeFrameSize));
+      const sizes = singleClipPassThrough ? [] : await Promise.all(clipUrls.map(probeFrameSize));
       const target = sizes[0] ? normalizeTargetSize(sizes[0]) : null;
       const needsPadding = clipUrls.map((_, index) => Boolean(target && !sameFrame(sizes[index], target)));
       state = {
         version: stateVersion,
-        phase: timeline ? 'retiming' : 'padding',
+        phase: singleClipPassThrough ? 'merging' : timeline ? 'retiming' : 'padding',
         target,
         retimed: clipUrls.map(() => null),
         needsPadding,
         // A clip whose metadata could not be read is padded rather than assumed
         // to match: guessing is the one path that silently stretches a shot.
         padded: clipUrls.map((url, index) => (
-          !timeline && (!target || !needsPadding[index]) ? url : null
+          singleClipPassThrough || (!timeline && (!target || !needsPadding[index])) ? url : null
         )),
         padJobs: clipUrls.map(() => null),
         mergeJob: null,

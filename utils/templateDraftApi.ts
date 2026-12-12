@@ -1397,12 +1397,7 @@ export async function submitTemplateForReview(
         return !asset || !['video/mp4', 'video/quicktime'].includes(asset.mime_type || '') || Number(asset.duration_seconds) < 2;
       })) throw new Error('Seedance reference videos must be MP4/MOV, 2–15 seconds each, and at most 15 seconds in total.');
       const generatedIndex = quickUse.timeline.videoClips.findIndex((clip) => clip.source.kind === 'step_result' && clip.source.stepId === step.id);
-      const openingIndex = quickUse.timeline.videoClips.findIndex((clip, index) => {
-        const source = clip.source;
-        return index < generatedIndex && source.kind === 'template_asset'
-          && Boolean(assets?.some((asset) => asset.asset_key === source.assetKey && asset.asset_type === 'video'));
-      });
-      if (generatedIndex < 0 || openingIndex < 0) throw new Error('Final timeline must place a fixed opening video before the Seedance result.');
+      if (generatedIndex < 0) throw new Error('Add the Seedance generation step to Final timeline before publishing. A fixed opening clip is optional.');
       for (const input of step.inputs.filter((item) => item.source === 'user_upload')) {
         const candidateId = createQuickUseCandidateId({ kind: 'workflow_input', stepId: step.id, slot: input.slot });
         const block = quickUse.blocks.find((item) => item.candidateId === candidateId);
