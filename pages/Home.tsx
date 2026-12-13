@@ -20,6 +20,7 @@ import {
 } from '../utils/quickUseRunManager';
 import { fetchUserCredits, getUserGenerationCount } from '../utils/api';
 import { DODO_PRODUCTS, isQuickUseSingleProductConfigured, openDodoOverlayCheckout } from '../utils/dodoPayments';
+import { supabase } from '../utils/supabase';
 import {
   clearQuickUseGuestDraft,
   loadQuickUseGuestDraft,
@@ -745,15 +746,17 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
         },
         country: 'US',
       }, {
-        onSuccess: async () => {
+        onSuccess: async (paymentId) => {
           // Dodo's webhook credits the account. Wait briefly for that server
-          // update, then launch the same run path so the paid generation is
-          // recorded in history and charged exactly once.
+          // update for this exact payment, then start the selected template.
           for (let attempt = 0; attempt < 15; attempt += 1) {
-            const latest = await fetchUserCredits();
-            if (latest.data) {
-              updateUser({ credits: latest.data.credits });
-              if (latest.data.credits >= estimatedCredits) {
+            const { data: paid } = paymentId !== 'unknown'
+              ? await supabase.rpc('has_my_template_cash_payment', { p_payment_id: paymentId })
+              : { data: false };
+            if (paid) {
+              const latest = await fetchUserCredits();
+              if (latest.data && latest.data.credits >= estimatedCredits) {
+                updateUser({ credits: latest.data.credits });
                 addToast('success', 'Payment received. Starting your generation…');
                 quickUseSubmitRef.current = false;
                 setPaymentBusy(false);

@@ -20,8 +20,8 @@ export const DODO_PRODUCTS = {
   QUICK_USE_SINGLE: 'pdt_0Nmwq5LW1mFDcLmfPtUta',
 } as const;
 
-// Keep cash checkout hidden until the Dodo product, SQL migration, and Edge
-// Functions have all been deployed. The server rechecks the product per order.
+// Keep cash checkout hidden until SQL migrations and both Edge Functions are
+// deployed. The server creates a fixed-price Dodo product automatically.
 export const isQuickUseSingleProductConfigured = import.meta.env.VITE_DODO_QUICK_USE_CASH_ENABLED === 'true';
 
 // Product details for display

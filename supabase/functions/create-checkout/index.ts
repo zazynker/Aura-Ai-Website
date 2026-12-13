@@ -43,7 +43,67 @@ const PRODUCTS: Record<string, ProductConfig> = {
   },
 };
 
-type TemplateCashQuote = { credits: number; priceCents: number; templateId: string; versionId: string };
+type TemplateCashQuote = { credits: number; priceCents: number; templateId: string; versionId: string; templateName: string };
+
+function serviceDb() {
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!serviceKey) throw new Error("Template payment verification is not configured");
+  return createClient(SUPABASE_URL, serviceKey, { auth: { persistSession: false } });
+}
+
+async function getOrCreateTemplateProduct(
+  quote: TemplateCashQuote, mode: "live" | "test", apiUrl: string, apiKey: string,
+): Promise<string> {
+  const db = serviceDb();
+  const match = { version_id: quote.versionId, price_cents: quote.priceCents, mode };
+  const { data: existing, error: lookupError } = await db.from("template_cash_products")
+    .select("dodo_product_id").match(match).maybeSingle();
+  if (lookupError) throw new Error("Template product registry is unavailable");
+  if (existing?.dodo_product_id) return existing.dodo_product_id;
+
+  // Dodo retries a concurrent or interrupted create with the same response.
+  // The database key keeps the chosen product stable for future checkouts.
+  const response = await fetch(`${apiUrl}/products`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": `template-${mode}-${quote.versionId}-${quote.priceCents}`,
+    },
+    body: JSON.stringify({
+      name: quote.templateName,
+      description: "One generation of the selected Lazora video template.",
+      tax_category: "saas",
+      price: {
+        type: "one_time_price", currency: "USD", price: quote.priceCents,
+        tax_inclusive: false, pay_what_you_want: false,
+        discount_bps: 0, purchasing_power_parity: false,
+      },
+      metadata: {
+        lazora_template_id: quote.templateId,
+        lazora_version_id: quote.versionId,
+        lazora_price_cents: String(quote.priceCents),
+      },
+    }),
+  });
+  if (!response.ok) {
+    console.error("Dodo template product creation failed", response.status, await response.text());
+    throw new Error("Could not create the fixed-price Dodo product");
+  }
+  const created = await response.json() as { product_id?: string };
+  if (!created.product_id) throw new Error("Dodo did not return a product ID");
+  const { error: saveError } = await db.from("template_cash_products").insert({
+    ...match, template_id: quote.templateId, dodo_product_id: created.product_id,
+  });
+  if (saveError) {
+    // Another checkout may have won the race; never use an unregistered product.
+    const { data: winner } = await db.from("template_cash_products")
+      .select("dodo_product_id").match(match).maybeSingle();
+    if (!winner?.dodo_product_id) throw new Error("Could not register the fixed-price product");
+    return winner.dodo_product_id;
+  }
+  return created.product_id;
+}
 
 async function quoteTemplateCashPurchase(
   metadata: Record<string, unknown>,
@@ -51,16 +111,14 @@ async function quoteTemplateCashPurchase(
   const templateId = String(metadata.templateId || "");
   const versionId = String(metadata.templateVersionId || "");
   if (!UUID_PATTERN.test(templateId) || !UUID_PATTERN.test(versionId)) throw new Error("Invalid template selection");
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!serviceKey) throw new Error("Template payment verification is not configured");
-  const db = createClient(SUPABASE_URL, serviceKey, { auth: { persistSession: false } });
+  const db = serviceDb();
   const { data: template, error: templateError } = await db.from("templates")
     .select("id,status,current_version_id").eq("id", templateId).maybeSingle();
   if (templateError || template?.status !== "published" || template.current_version_id !== versionId) {
     throw new Error("This template version is no longer available");
   }
   const [{ data: version, error: versionError }, { data: assets, error: assetsError }] = await Promise.all([
-    db.from("template_versions").select("workflow,quick_use_definition")
+    db.from("template_versions").select("name,display_name,workflow,quick_use_definition")
       .eq("id", versionId).eq("template_id", templateId).maybeSingle(),
     db.from("template_assets").select("id,duration_seconds")
       .eq("version_id", versionId).eq("template_id", templateId),
@@ -105,7 +163,8 @@ async function quoteTemplateCashPurchase(
   const base = legacy ? 123 : Math.ceil((Math.max(referenceSeconds, duration) + duration) * rate * 195 - 1e-9);
   const credits = Math.max(1, base + adjustment);
   if (credits !== Number(metadata.estimatedCredits)) throw new Error("The template price changed. Refresh and try again.");
-  return { credits, priceCents, templateId, versionId };
+  const templateName = String(version.display_name || version.name || "Lazora template generation").trim().slice(0, 100);
+  return { credits, priceCents, templateId, versionId, templateName };
 }
 
 const corsHeaders = {
@@ -179,7 +238,7 @@ Deno.serve(async (req: Request) => {
 
     const origin = req.headers.get("origin") || req.headers.get("referer");
     const production = isProduction(origin);
-    if (!production && !product.testId) {
+    if (!production && !product.testId && product.kind !== "template_single_generation") {
       return json(503, { error: "This product is not configured in test mode" });
     }
 
@@ -207,7 +266,7 @@ Deno.serve(async (req: Request) => {
       : Deno.env.get("DODO_TEST_API_KEY");
     if (!apiKey) return json(500, { error: "Payment service is not configured" });
 
-    const actualProductId = production ? product.liveId : product.testId!;
+    let actualProductId = production ? product.liveId : product.testId!;
     const successUrl = safeReturnUrl(body?.successUrl, origin);
     const country = typeof body?.country === "string" ? body.country.toUpperCase() : "US";
     const clientMetadata = body?.metadata && typeof body.metadata === "object"
@@ -236,6 +295,15 @@ Deno.serve(async (req: Request) => {
       metadata.templateVersionId = templateQuote.versionId;
       metadata.estimatedCredits = String(templateQuote.credits);
       metadata.quotedCashPriceCents = String(templateQuote.priceCents);
+      try {
+        actualProductId = await getOrCreateTemplateProduct(
+          templateQuote, production ? "live" : "test", apiUrl, apiKey,
+        );
+      } catch (error) {
+        console.error("Template product setup failed", error);
+        return json(503, { error: "Template cash checkout is not ready" });
+      }
+      metadata.fixed_template_product_id = actualProductId;
     }
 
     const common = {
@@ -262,19 +330,19 @@ Deno.serve(async (req: Request) => {
       if (!productResponse.ok) return json(502, { error: "Could not verify the Dodo product price" });
       const dodoProduct = await productResponse.json() as { price?: Record<string, unknown> };
       const dodoPrice = dodoProduct.price;
-      if (dodoPrice?.type !== "one_time_price" || dodoPrice?.pay_what_you_want !== true
-        || dodoPrice?.currency !== "USD" || Number(dodoPrice?.price) > templateQuote.priceCents
-        || dodoPrice?.tax_inclusive !== true || Number(dodoPrice?.discount_bps || dodoPrice?.discount || 0) !== 0
+      if (dodoPrice?.type !== "one_time_price" || dodoPrice?.pay_what_you_want === true
+        || dodoPrice?.currency !== "USD" || Number(dodoPrice?.price) !== templateQuote.priceCents
+        || dodoPrice?.tax_inclusive !== false || Number(dodoPrice?.discount_bps || dodoPrice?.discount || 0) !== 0
         || dodoPrice?.purchasing_power_parity === true) {
-        return json(503, { error: "Configure the Dodo Quick Use product as USD, one-time Pay What You Want, tax-inclusive, with no discount or PPP." });
+        return json(503, { error: "The fixed-price Dodo product configuration changed. Contact support." });
       }
       requestBody = {
-        product_cart: [{ product_id: actualProductId, quantity: 1, amount: templateQuote.priceCents }],
+        product_cart: [{ product_id: actualProductId, quantity: 1 }],
         customer: common.customer,
-        billing_currency: "USD",
         return_url: successUrl,
         metadata,
         customization: { show_inline_discount_input: false },
+        feature_flags: { allow_discount_code: false },
       };
     }
 

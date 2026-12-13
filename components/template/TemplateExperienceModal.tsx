@@ -296,7 +296,7 @@ export const TemplateExperienceModal = ({
               <Button variant="outline" className="w-full sm:flex-1"
                 disabled={paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting}
                 onClick={() => handleGenerate('cash')}>
-                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `Generate · $${(cashPriceCents / 100).toFixed(2)} / use`}
+                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `Generate · $${(cashPriceCents / 100).toFixed(2)} + tax / use`}
               </Button>
             )}
             </div>

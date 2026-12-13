@@ -229,7 +229,14 @@ Deno.serve(async (req: Request) => {
       let creditsToAdd = 0;
       let newPlan: string | null = null;
       let productType = "unknown";
-      let isTemplateSingleGeneration = false;
+      const paymentMetadata = data?.metadata && typeof data.metadata === "object"
+        ? data.metadata as Record<string, unknown> : {};
+      const { data: fixedPriceProduct } = typeof productId === "string" && !PRODUCT_CREDITS[productId]
+        ? await supabase.from("template_cash_products").select("dodo_product_id")
+          .eq("dodo_product_id", productId).maybeSingle()
+        : { data: null };
+      let isTemplateSingleGeneration = paymentMetadata.purchase_type === "template_single_generation"
+        || Boolean(fixedPriceProduct);
 
       // Determine credits and product type
       if (productCart && Array.isArray(productCart) && productCart.length > 0) {
@@ -238,7 +245,7 @@ Deno.serve(async (req: Request) => {
         if (productInfo) {
           creditsToAdd = productInfo.credits;
           productType = productInfo.type;
-          isTemplateSingleGeneration = productType === "template_single_generation";
+          isTemplateSingleGeneration = isTemplateSingleGeneration || productType === "template_single_generation";
           if (productType.startsWith("pro_")) {
             newPlan = "Pro";
           }
@@ -248,16 +255,28 @@ Deno.serve(async (req: Request) => {
       }
 
       if (isTemplateSingleGeneration) {
-        const metadata = data?.metadata && typeof data.metadata === "object"
-          ? data.metadata as Record<string, unknown>
-          : {};
+        const metadata = paymentMetadata;
         const quotedCredits = Number(metadata.estimatedCredits);
         const quotedCashPriceCents = Number(metadata.quotedCashPriceCents);
         const accountId = String(metadata.user_id || "");
+        const { data: registeredProduct, error: productLookupError } = await supabase
+          .from("template_cash_products")
+          .select("template_id,version_id,price_cents,mode")
+          .eq("dodo_product_id", String(productId || "")).maybeSingle();
+        const tax = data?.tax == null ? 0 : Number(data.tax);
+        const undiscountedBase = Number(totalAmount) - tax;
         if (!Number.isSafeInteger(quotedCredits) || quotedCredits < 1 || quotedCredits > 20000
           || !Number.isSafeInteger(quotedCashPriceCents) || quotedCashPriceCents < 199
-          || !Number.isSafeInteger(Number(totalAmount)) || Number(totalAmount) < quotedCashPriceCents
+          || !Number.isSafeInteger(Number(totalAmount)) || !Number.isSafeInteger(tax) || tax < 0
+          || undiscountedBase !== quotedCashPriceCents
+          || Boolean(data?.discount_id) || (Array.isArray(data?.discounts) && data.discounts.length > 0)
           || String(data?.currency || "").toUpperCase() !== "USD"
+          || productLookupError || !registeredProduct
+          || registeredProduct.version_id !== metadata.templateVersionId
+          || registeredProduct.template_id !== metadata.templateId
+          || registeredProduct.price_cents !== quotedCashPriceCents
+          || registeredProduct.mode !== DODO_MODE
+          || metadata.fixed_template_product_id !== productId
           || !accountId || !paymentId || !webhookId) {
           console.error("Template generation payment has an invalid server quote", {
             paymentId,
@@ -271,7 +290,7 @@ Deno.serve(async (req: Request) => {
             p_user_id: accountId,
             p_payment_id: paymentId,
             p_event_id: webhookId,
-            p_price_cents: Number(totalAmount),
+            p_price_cents: quotedCashPriceCents,
             p_credits: quotedCredits,
             p_email: customerEmail,
           },
