@@ -49,6 +49,7 @@ interface CreateCheckoutParams {
 interface CheckoutResponse {
   checkout_url: string;
   payment_id: string;
+  mode?: 'live' | 'test';
 }
 
 /**
@@ -124,6 +125,14 @@ export async function openDodoOverlayCheckout(
   try {
     const checkout = await createCheckout(params);
     console.log('Checkout created for overlay:', checkout);
+
+    // Preview deployments use Dodo test mode. The shared overlay SDK may
+    // already be initialized in live mode by another checkout component, so
+    // use the hosted test checkout instead of opening it with the wrong mode.
+    if (checkout.mode === 'test') {
+      window.location.href = checkout.checkout_url;
+      return;
+    }
     
     openOverlayCheckout(checkout.checkout_url, {
       onSuccess: (paymentId) => {
