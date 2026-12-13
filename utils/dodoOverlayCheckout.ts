@@ -7,6 +7,7 @@ import { DodoPayments } from 'dodopayments-checkout';
 
 // 记录 SDK 是否已初始化
 let isInitialized = false;
+let initializedMode: 'test' | 'live' | null = null;
 
 export interface CheckoutCallbacks {
   onSuccess?: (paymentId: string) => void;
@@ -22,6 +23,7 @@ let currentCallbacks: CheckoutCallbacks = {};
  */
 export function initDodoCheckout(mode: 'test' | 'live' = 'live'): void {
   if (isInitialized) {
+    if (initializedMode !== mode) throw new Error('Checkout mode changed. Please refresh the page and try again.');
     console.log('[DodoCheckout] Already initialized');
     return;
   }
@@ -34,6 +36,7 @@ export function initDodoCheckout(mode: 'test' | 'live' = 'live'): void {
     });
     
     isInitialized = true;
+    initializedMode = mode;
     console.log(`[DodoCheckout] Initialized in ${mode} mode`);
     
     // 预热：预加载 Dodo 资源
@@ -116,10 +119,13 @@ function handleCheckoutEvent(event: any): void {
  */
 export function openOverlayCheckout(
   checkoutUrl: string, 
-  callbacks?: CheckoutCallbacks
+  callbacks?: CheckoutCallbacks,
+  mode: 'test' | 'live' = 'live',
 ): void {
   if (!isInitialized) {
-    initDodoCheckout('live');
+    initDodoCheckout(mode);
+  } else if (initializedMode !== mode) {
+    throw new Error('Checkout mode changed. Please refresh the page and try again.');
   }
 
   currentCallbacks = callbacks || {};

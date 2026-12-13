@@ -279,7 +279,7 @@ export const TemplateExperienceModal = ({
                   : `${creditEstimate.reusedStepIds.length} unchanged ${creditEstimate.reusedStepIds.length === 1 ? 'shot is' : 'shots are'} reused for free.`}
               </p>
             )}
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col items-center gap-2 sm:flex-row">
             <Button
               variant="gradient"
               className="w-full sm:flex-1"
@@ -290,14 +290,17 @@ export const TemplateExperienceModal = ({
                 ? 'Generate'
                 : estimatedCredits === 0
                   ? 'Free · Generate'
-                  : `~${estimatedCredits} credits · Generate`}
+                  : `${estimatedCredits} credits · Generate`}
             </Button>
             {showCreditEstimate && onPayPerUse && estimatedCredits > 0 && hasCashPrice && !isAdminDemoArmed && (
+              <>
+              <span className="text-xs font-medium text-slate-500">or</span>
               <Button variant="outline" className="w-full sm:flex-1"
                 disabled={paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting}
                 onClick={() => handleGenerate('cash')}>
-                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `Generate · $${(cashPriceCents / 100).toFixed(2)} + tax / use`}
+                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `$${(cashPriceCents / 100).toFixed(2)} · Generate`}
               </Button>
+              </>
             )}
             </div>
           </div>

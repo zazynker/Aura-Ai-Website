@@ -126,14 +126,6 @@ export async function openDodoOverlayCheckout(
     const checkout = await createCheckout(params);
     console.log('Checkout created for overlay:', checkout);
 
-    // Preview deployments use Dodo test mode. The shared overlay SDK may
-    // already be initialized in live mode by another checkout component, so
-    // use the hosted test checkout instead of opening it with the wrong mode.
-    if (checkout.mode === 'test') {
-      window.location.href = checkout.checkout_url;
-      return;
-    }
-    
     openOverlayCheckout(checkout.checkout_url, {
       onSuccess: (paymentId) => {
         console.log('Payment successful:', paymentId);
@@ -147,7 +139,7 @@ export async function openDodoOverlayCheckout(
         console.log('Checkout closed');
         callbacks?.onClosed?.();
       },
-    });
+    }, checkout.mode || 'live');
   } catch (error) {
     console.error('Failed to open overlay checkout:', error);
     throw error;
