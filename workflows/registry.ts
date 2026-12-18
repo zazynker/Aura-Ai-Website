@@ -476,9 +476,9 @@ export const WORKFLOW_CAPABILITIES: Record<
       })),
     ],
     parameters: [
-      { key: 'prompt', label: 'Prompt', type: 'string', required: true, editable: false,
+      { key: 'prompt', label: 'Prompt', type: 'string', required: true, editable: true,
         defaultValue: 'Replace the three little dancing cats in the box with the creatures from the picture.', maxLength: 2000 },
-      { key: 'duration', label: 'Duration', type: 'number', required: true, editable: false,
+      { key: 'duration', label: 'Duration', type: 'number', required: true, editable: true,
         defaultValue: 5, min: 4, max: 15 },
       { key: 'quality', label: 'Quality', type: 'enum', required: false, editable: false,
         defaultValue: '480p', enumValues: ['480p', '720p', '1080p'] },

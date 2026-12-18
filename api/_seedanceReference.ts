@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WorkflowDefinition, WorkflowStep } from '../workflows/types.js';
 import type { QuickUseDefinition } from '../workflows/quickUseTypes.js';
 import { estimateSeedanceCredits, priceSeedanceCredits, SEEDANCE_CREDITS, type SeedanceQuality } from '../utils/seedancePricing.js';
+import { GENERIC_VIDEO_TEMPLATE_ID } from '../utils/genericVideoTemplate.js';
+import { readMp4DurationSeconds } from '../supabase/functions/_shared/mp4Duration.js';
 
 export { SEEDANCE_CREDITS };
 export const SEEDANCE_TEMPLATE_ID = '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600';
@@ -25,6 +27,14 @@ const extensions = {
   video: new Set(['mp4', 'mov']),
   audio: new Set(['mp3', 'wav']),
 };
+const isSupportedImage = (bytes: Uint8Array): boolean => (
+  bytes.length >= 12 && (
+    (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    || (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
+    || (String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF'
+      && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP')
+  )
+);
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function validatePrompt(prompt: unknown, step: WorkflowStep, definition: QuickUseDefinition): string {
@@ -86,6 +96,7 @@ export async function prepareSeedanceTemplateRequest(
   prompt: unknown,
   referenceInputs: Record<string, unknown> | undefined,
   storageUrl: string,
+  requestedDuration?: number,
 ): Promise<{ payload: SeedancePayload; credits: number }> {
   if (!runId || !stepId || capability !== 'video.seedance_reference') throw new Error('Seedance is available only through a published template.');
   const { data: run, error: runError } = await supabase.from('template_runs')
@@ -112,6 +123,7 @@ export async function prepareSeedanceTemplateRequest(
   const orderedSlots: Array<{ slot: string; assetType: ReferenceType }> = [];
   let fixedVideoSeconds = 0;
   let hasUserVideo = false;
+  let genericSourceSeconds = 0;
   for (const input of step.inputs) {
     const type = input.assetType;
     const replacement = supplied[input.slot];
@@ -122,6 +134,18 @@ export async function prepareSeedanceTemplateRequest(
     if (replacement) {
       url = checkedUploadUrl(replacement, storageUrl, userId, type);
       if (type === 'video') hasUserVideo = true;
+      if (run.template_id === GENERIC_VIDEO_TEMPLATE_ID) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Could not verify ${input.slot}.`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (type === 'video') {
+          if (input.slot !== 'source_video' || bytes.length === 0 || bytes.length > 25 * 1024 * 1024) throw new Error('Original video must be at most 25 MB.');
+          genericSourceSeconds = readMp4DurationSeconds(bytes);
+          if (genericSourceSeconds < 4 || genericSourceSeconds > 15) throw new Error('Original video must be 4–15 seconds.');
+        } else if (type === 'image' && (bytes.length >= 10_000_000 || !isSupportedImage(bytes))) {
+          throw new Error('Each reference image must be JPG, PNG or WebP and under 10 MB.');
+        }
+      }
     } else if (input.source === 'previous_step') {
       if (!input.fromStepId) throw new Error(`The upstream reference ${input.slot} has no source step.`);
       const sourceStep = workflow.steps.find((item) => item.id === input.fromStepId);
@@ -186,17 +210,23 @@ export async function prepareSeedanceTemplateRequest(
     }
   }
   if (references.video.length === 0) throw new Error('A Seedance reference video is required.');
+  if (run.template_id === GENERIC_VIDEO_TEMPLATE_ID && (references.video.length !== 1 || references.image.length > 3 || references.audio.length > 0 || genericSourceSeconds === 0)) {
+    throw new Error('This template accepts one original video and up to three reference images.');
+  }
   if (references.image.length > 9 || references.video.length > 3 || references.audio.length > 3 || fixedVideoSeconds > 15) {
     throw new Error('The references exceed Seedance 2.0 limits.');
   }
-  const duration = Number(step.parameters.duration ?? 5);
+  const duration = run.template_id === GENERIC_VIDEO_TEMPLATE_ID ? Number(requestedDuration) : Number(step.parameters.duration ?? 5);
   const quality = step.parameters.quality ?? '480p';
   const aspectRatio = step.parameters.aspectRatio ?? 'adaptive';
   if (!Number.isInteger(duration) || duration < 4 || duration > 15) throw new Error('Invalid Seedance output duration.');
+  if (run.template_id === GENERIC_VIDEO_TEMPLATE_ID && (duration !== Math.ceil(genericSourceSeconds) || quality !== '480p')) {
+    throw new Error('Output duration must match the uploaded video and quality must be 480p.');
+  }
   if (!['480p', '720p', '1080p'].includes(String(quality))) throw new Error('Invalid Seedance quality.');
   if (!['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(String(aspectRatio))) throw new Error('Invalid Seedance aspect ratio.');
   const validatedPrompt = validatePrompt(prompt, step, definition);
-  const videoSecondsForQuote = hasUserVideo ? 15 : fixedVideoSeconds;
+  const videoSecondsForQuote = run.template_id === GENERIC_VIDEO_TEMPLATE_ID ? genericSourceSeconds : hasUserVideo ? 15 : fixedVideoSeconds;
   const legacyPrice = run.template_id === SEEDANCE_TEMPLATE_ID
     && duration === 5 && quality === '480p' && !hasUserVideo && fixedVideoSeconds <= 7;
   const baseCredits = legacyPrice

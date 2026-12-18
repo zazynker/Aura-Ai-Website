@@ -11,9 +11,11 @@ export type SeedanceQuality = '480p' | '720p' | '1080p';
 
 /** One-shot cash checkout follows the best-value $22 / 2,000-credit pack,
  * rounded up to a familiar .99 price. It is a suggestion, not a margin guarantee. */
-export function suggestSeedanceCashPriceCents(credits: number): number {
+export function suggestTemplateCashPriceCents(credits: number): number {
   return Math.max(199, Math.ceil(Math.max(1, credits) * 1.1 / 100) * 100 - 1);
 }
+
+export const suggestSeedanceCashPriceCents = suggestTemplateCashPriceCents;
 
 export function estimateSeedanceProviderCostUsd(
   outputSeconds: number,

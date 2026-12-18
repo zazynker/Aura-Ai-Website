@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { readMp4DurationSeconds } from "../_shared/mp4Duration.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -72,7 +73,7 @@ async function getOrCreateTemplateProduct(
     },
     body: JSON.stringify({
       name: quote.templateName,
-      description: "One generation of the selected Lazora video template.",
+      description: "Credits for one generation of the selected Lazora template.",
       tax_category: "saas",
       price: {
         type: "one_time_price", currency: "USD", price: quote.priceCents,
@@ -107,6 +108,7 @@ async function getOrCreateTemplateProduct(
 
 async function quoteTemplateCashPurchase(
   metadata: Record<string, unknown>,
+  userId: string,
 ): Promise<TemplateCashQuote> {
   const templateId = String(metadata.templateId || "");
   const versionId = String(metadata.templateVersionId || "");
@@ -126,8 +128,43 @@ async function quoteTemplateCashPurchase(
   if (versionError || assetsError || !version) throw new Error("Could not verify template price");
   const workflow = version.workflow as { steps?: Array<Record<string, unknown>> } | null;
   const steps = workflow?.steps;
-  if (!Array.isArray(steps) || steps.length !== 1 || steps[0]?.capability !== "video.seedance_reference") {
-    throw new Error("Cash checkout is only available for single-step Seedance templates");
+  if (!Array.isArray(steps) || steps.length === 0) throw new Error("This template has no published workflow");
+  const requestedCredits = Number(metadata.estimatedCredits);
+  if (!Number.isSafeInteger(requestedCredits) || requestedCredits < 1 || requestedCredits > 20000) {
+    throw new Error("Invalid template credit quote");
+  }
+  const templateName = String(version.display_name || version.name || "Lazora template generation").trim().slice(0, 100);
+  if (templateId === "3af71db4-5e28-4ec3-91bc-8e6072cf7654") {
+    const path = String(metadata.sourceVideoPath || "");
+    if (!new RegExp(`^${userId}/quick-use-inputs/cash-quote/[0-9a-f-]+\\.(mp4|mov)$`, "i").test(path)) {
+      throw new Error("Upload your original video before checkout");
+    }
+    const { data: video, error: downloadError } = await db.storage.from("user-uploads").download(path);
+    if (downloadError || !video || video.size === 0 || video.size > 25 * 1024 * 1024) throw new Error("Original video must be at most 25 MB");
+    const seconds = readMp4DurationSeconds(new Uint8Array(await video.arrayBuffer()));
+    if (seconds < 4 || seconds > 15) throw new Error("Original video must be 4–15 seconds");
+    const outputSeconds = Math.ceil(seconds);
+    const credits = Math.ceil((Math.max(seconds, outputSeconds) + outputSeconds) * 0.057 * 195 - 1e-9);
+    if (credits !== requestedCredits) throw new Error("The video price changed. Refresh and try again.");
+    return { credits, priceCents: 199 + Math.max(0, outputSeconds - 5) * 20, templateId, versionId, templateName };
+  }
+  const publishedBlocks = (version.quick_use_definition as { blocks?: Array<{ candidateId?: string }> } | null)?.blocks;
+  const firstInputs = steps[0]?.inputs as Array<Record<string, unknown>> | undefined;
+  const isLegacyDancingCats = templateId === "5a24ca4b-9159-4eb1-b9f4-7c1a397c2600"
+    && Number((steps[0]?.parameters as Record<string, unknown> | undefined)?.duration ?? 5) === 5
+    && ((steps[0]?.parameters as Record<string, unknown> | undefined)?.quality ?? "480p") === "480p";
+  const isFixedSeedance = steps.length === 1 && steps[0]?.capability === "video.seedance_reference"
+    && (isLegacyDancingCats || Number.isSafeInteger(Number((steps[0].parameters as Record<string, unknown> | undefined)?.cashPriceCents)))
+    && Array.isArray(publishedBlocks) && Array.isArray(firstInputs)
+    && !publishedBlocks.some((block) => block.candidateId?.startsWith("quick-use:setting:"))
+    && !firstInputs.filter((input) => input.assetType === "video").some((input) =>
+      publishedBlocks.some((block) => block.candidateId === `quick-use:input:${encodeURIComponent(String(steps[0].id))}:${encodeURIComponent(String(input.slot))}`));
+  if (!isFixedSeedance) {
+    if (!Array.isArray(publishedBlocks) || publishedBlocks.length === 0) throw new Error("This template has no published Quick Use form");
+    // The payment grants exactly the quoted credits. Generation still uses the
+    // normal credit deduction, so a manipulated quote cannot generate for less.
+    const priceCents = Math.max(199, Math.ceil(requestedCredits * 1.1 / 100) * 100 - 1);
+    return { credits: requestedCredits, priceCents, templateId, versionId, templateName };
   }
   const step = steps[0];
   const parameters = step.parameters as Record<string, unknown> | undefined;
@@ -148,7 +185,7 @@ async function quoteTemplateCashPurchase(
   const referenceSeconds = videoInputs.reduce((sum, input) => sum + assetDurations.get(String(input.templateAssetId || ""))!, 0);
   const duration = Number(parameters?.duration);
   const quality = String(parameters?.quality || "480p");
-  const priceCents = Number(parameters?.cashPriceCents);
+  const priceCents = isLegacyDancingCats ? 199 : Number(parameters?.cashPriceCents);
   const adjustment = Number(parameters?.priceAdjustmentCredits || 0);
   if (!Number.isFinite(referenceSeconds) || referenceSeconds < 2 || referenceSeconds > 15
     || !Number.isSafeInteger(duration) || duration < 4 || duration > 15
@@ -163,7 +200,6 @@ async function quoteTemplateCashPurchase(
   const base = legacy ? 123 : Math.ceil((Math.max(referenceSeconds, duration) + duration) * rate * 195 - 1e-9);
   const credits = Math.max(1, base + adjustment);
   if (credits !== Number(metadata.estimatedCredits)) throw new Error("The template price changed. Refresh and try again.");
-  const templateName = String(version.display_name || version.name || "Lazora template generation").trim().slice(0, 100);
   return { credits, priceCents, templateId, versionId, templateName };
 }
 
@@ -287,7 +323,7 @@ Deno.serve(async (req: Request) => {
     let templateQuote: TemplateCashQuote | null = null;
     if (product.kind === "template_single_generation") {
       try {
-        templateQuote = await quoteTemplateCashPurchase(clientMetadata);
+        templateQuote = await quoteTemplateCashPurchase(clientMetadata, user.id);
       } catch (error) {
         return json(409, { error: error instanceof Error ? error.message : "Could not verify template price" });
       }

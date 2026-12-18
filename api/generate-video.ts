@@ -153,6 +153,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const prepared = await prepareSeedanceTemplateRequest(
           supabase, user.id, body.templateRunId, body.templateStepId, body.templateCapability,
           body.prompt, body.referenceInputs, supabaseUrl,
+          body.duration,
         );
         const { data: existingJob } = await supabase.from('seedance_reference_jobs')
           .select('request_id')

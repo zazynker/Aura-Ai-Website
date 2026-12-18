@@ -21,6 +21,7 @@ import {
 import { fetchUserCredits, getUserGenerationCount } from '../utils/api';
 import { DODO_PRODUCTS, isQuickUseSingleProductConfigured, openDodoOverlayCheckout } from '../utils/dodoPayments';
 import { supabase } from '../utils/supabase';
+import { GENERIC_VIDEO_TEMPLATE_ID, GENERIC_VIDEO_TEMPLATE_SLUG } from '../utils/genericVideoTemplate';
 import {
   clearQuickUseGuestDraft,
   loadQuickUseGuestDraft,
@@ -511,6 +512,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   // Filter Logic
   const normalizedSearch = search.trim().toLowerCase();
   const filteredTemplates = templates.filter(t => {
+    if (t.id === GENERIC_VIDEO_TEMPLATE_ID) return false;
     const matchesSearch = t.name.toLowerCase().includes(normalizedSearch) || t.tags.some(tag => tag.toLowerCase().includes(normalizedSearch));
     const matchesCategory = activeCategory === 'All' || t.category.includes(activeCategory);
     const matchesScene = activeScene === 'All' || t.scene === activeScene;
@@ -732,6 +734,17 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     quickUseSubmitRef.current = true;
     setPaymentBusy(true);
     try {
+      let sourceVideoPath: string | undefined;
+      if (selectedTemplateForModal.id === GENERIC_VIDEO_TEMPLATE_ID) {
+        const file = values['quick-use:input:edit-video:source_video'];
+        if (!(file instanceof File)) throw new Error('Upload your original video first.');
+        const extension = file.type === 'video/quicktime' ? 'mov' : 'mp4';
+        sourceVideoPath = `${user.id}/quick-use-inputs/cash-quote/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage.from('user-uploads').upload(sourceVideoPath, file, {
+          contentType: file.type, upsert: false,
+        });
+        if (uploadError) throw new Error(`Could not verify your video for checkout: ${uploadError.message}`);
+      }
       await openDodoOverlayCheckout({
         productId: DODO_PRODUCTS.QUICK_USE_SINGLE,
         customerEmail: user.email,
@@ -743,6 +756,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
           templateId: selectedTemplateForModal.id,
           templateVersionId: experienceDetail.versionId,
           estimatedCredits: String(Math.max(1, Math.ceil(estimatedCredits))),
+          ...(sourceVideoPath ? { sourceVideoPath } : {}),
         },
         country: 'US',
       }, {
@@ -995,15 +1009,32 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
           <div className="flex items-center justify-center py-20">
             <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
           </div>
-        ) : filteredTemplates.length === 0 ? (
-          <div className="text-center py-20">
-            <p className="text-slate-500 dark:text-slate-400">No templates found</p>
-          </div>
         ) : (
         <>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 items-start gap-4 max-w-[1600px] mx-auto">
           {masonryColumns.map((column, columnIndex) => (
             <div key={`template-column-${columnIndex}`} className="min-w-0 space-y-4">
+              {columnIndex === 0 && (
+                <button
+                  type="button"
+                  onClick={() => openTemplateExperience({
+                    id: GENERIC_VIDEO_TEMPLATE_ID,
+                    slug: GENERIC_VIDEO_TEMPLATE_SLUG,
+                    name: 'Edit Your Video',
+                    imageUrl: '',
+                    category: 'Video',
+                    tags: [],
+                    isPro: false,
+                    isWorkflow: true,
+                    isQuickUseTemplate: true,
+                  }, 'use')}
+                  className="group flex aspect-[3/4] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-purple-300 bg-purple-50/70 px-5 text-center transition hover:-translate-y-1 hover:border-purple-500 hover:shadow-xl dark:border-purple-500/40 dark:bg-purple-500/10"
+                >
+                  <span className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-purple-600 text-white transition group-hover:scale-110"><Plus className="h-8 w-8" /></span>
+                  <span className="text-base font-semibold text-slate-900 dark:text-white">上传你想修改的视频（15s以内）</span>
+                  <span className="mt-2 text-xs text-slate-500 dark:text-slate-400">4–15 秒 · 最多 3 张参考图</span>
+                </button>
+              )}
               {column.map((t) => (
                 <TemplateCardItem
                   key={t.id}

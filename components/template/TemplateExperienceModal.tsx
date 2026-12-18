@@ -17,6 +17,9 @@ import type {
 import { DialogueEditor } from './DialogueEditor';
 import { QuickUseNumberControl } from './QuickUseNumberControl';
 import { estimateQuickUseCreditsDetailed } from '../../utils/quickUseCredits';
+import { estimateSeedanceCredits, suggestTemplateCashPriceCents } from '../../utils/seedancePricing';
+import { GENERIC_VIDEO_DURATION_CANDIDATE, GENERIC_VIDEO_IMAGE_CANDIDATES, GENERIC_VIDEO_SOURCE_CANDIDATE, GENERIC_VIDEO_TEMPLATE_ID, genericVideoCashPriceCents } from '../../utils/genericVideoTemplate';
+import { readVideoDuration } from '../../utils/videoDuration';
 
 export type QuickUseInputValue = JsonPrimitive | File | null;
 export type QuickUseInputValues = Record<string, QuickUseInputValue>;
@@ -107,6 +110,7 @@ export const TemplateExperienceModal = ({
 }: TemplateExperienceModalProps) => {
   const [values, setValues] = useState<QuickUseInputValues>({});
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [sourceVideoSeconds, setSourceVideoSeconds] = useState<number | null>(null);
   const [adminDemoOpen, setAdminDemoOpen] = useState(false);
   const [adminDemoAssetType, setAdminDemoAssetType] = useState<AdminDemoAssetType>('image');
   const [adminDemoFiles, setAdminDemoFiles] = useState<File[]>([]);
@@ -121,6 +125,7 @@ export const TemplateExperienceModal = ({
   );
 
   const definition = detail?.quickUseDefinition || null;
+  const isGenericVideo = detail?.id === GENERIC_VIDEO_TEMPLATE_ID;
   const candidateById = useMemo(
     () => new Map(definition?.candidates.map((candidate) => [candidate.id, candidate]) || []),
     [definition],
@@ -136,11 +141,27 @@ export const TemplateExperienceModal = ({
     }),
     [definition, detail?.quickUseCreditSteps, detail?.quickUseStepReuseEnabled, values],
   );
-  const estimatedCredits = creditEstimate.total;
-  const cashPriceCents = detail?.quickUseCreditSteps.length === 1
+  const estimatedCredits = isGenericVideo && sourceVideoSeconds !== null
+    ? estimateSeedanceCredits(Math.ceil(sourceVideoSeconds), sourceVideoSeconds)
+    : creditEstimate.total;
+  const fixedSeedanceStep = detail?.quickUseCreditSteps.length === 1
     && detail.quickUseCreditSteps[0].capability === 'video.seedance_reference'
-    ? Number(detail.quickUseCreditSteps[0].parameters.cashPriceCents) : 0;
-  const hasCashPrice = Number.isSafeInteger(cashPriceCents) && cashPriceCents >= 199 && cashPriceCents <= 100000;
+    ? detail.quickUseCreditSteps[0] : null;
+  const hasVariableSeedanceInputs = Boolean(fixedSeedanceStep && (
+    definition?.blocks.some((block) => block.candidateId.startsWith('quick-use:setting:'))
+    || fixedSeedanceStep.seedanceVideoInputs?.some((input) =>
+      definition?.blocks.some((block) => block.candidateId === `quick-use:input:${encodeURIComponent(fixedSeedanceStep.id)}:${encodeURIComponent(input.slot)}`))
+  ));
+  const isLegacyDancingCats = detail?.id === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600'
+    && fixedSeedanceStep?.seedanceLegacyPrice === true && !hasVariableSeedanceInputs;
+  const configuredCashPriceCents = fixedSeedanceStep && !hasVariableSeedanceInputs
+    ? (isLegacyDancingCats ? 199 : Number(fixedSeedanceStep.parameters.cashPriceCents)) : 0;
+  const cashPriceCents = isGenericVideo && sourceVideoSeconds !== null
+    ? genericVideoCashPriceCents(sourceVideoSeconds)
+    : Number.isSafeInteger(configuredCashPriceCents) && configuredCashPriceCents >= 199
+    ? configuredCashPriceCents : suggestTemplateCashPriceCents(estimatedCredits);
+  const hasCashPrice = (!isGenericVideo || sourceVideoSeconds !== null)
+    && estimatedCredits <= 20000 && Number.isSafeInteger(cashPriceCents) && cashPriceCents >= 199 && cashPriceCents <= 100000;
 
   useEffect(() => {
     if (!definition) {
@@ -166,8 +187,23 @@ export const TemplateExperienceModal = ({
       ];
     }));
     setValues({ ...blockValues, ...choiceValues });
+    setSourceVideoSeconds(null);
     setValidationError(null);
   }, [definition, initialValues]);
+
+  useEffect(() => {
+    if (!isGenericVideo) return;
+    const file = values[GENERIC_VIDEO_SOURCE_CANDIDATE];
+    if (!(file instanceof File)) return;
+    let cancelled = false;
+    void readVideoDuration(file).then((seconds) => {
+      if (!cancelled && seconds >= 4 && seconds <= 15) {
+        setSourceVideoSeconds(seconds);
+        setValues((current) => ({ ...current, [GENERIC_VIDEO_DURATION_CANDIDATE]: Math.ceil(seconds) }));
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [isGenericVideo, values[GENERIC_VIDEO_SOURCE_CANDIDATE]]);
 
   useEffect(() => () => {
     adminDemoUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -236,6 +272,10 @@ export const TemplateExperienceModal = ({
 
   const handleGenerate = (payment: 'credits' | 'cash' = 'credits') => {
     if (!definition) return;
+    if (isGenericVideo && sourceVideoSeconds === null) {
+      setValidationError('Upload a valid 4–15 second original video first.');
+      return;
+    }
     const issues = validateQuickUseInputValues(definition, values);
     if (issues.length > 0) {
       setValidationError(issues[0]);
@@ -254,6 +294,49 @@ export const TemplateExperienceModal = ({
     }
     if (!onGenerate) return;
     void onGenerate(values, estimatedCredits);
+  };
+
+  const changeInput = async (candidateId: string, value: QuickUseInputValue) => {
+    if (isGenericVideo && value instanceof File) {
+      if (candidateId === GENERIC_VIDEO_SOURCE_CANDIDATE) {
+        if (!['video/mp4', 'video/quicktime'].includes(value.type) || !/\.(mp4|mov)$/i.test(value.name) || value.size <= 0 || value.size > 25 * 1024 * 1024) {
+          setValidationError('Original video must be MP4 or MOV and no larger than 25 MB.');
+          return;
+        }
+        try {
+          const seconds = await readVideoDuration(value);
+          if (seconds < 4 || seconds > 15) throw new Error('Original video must be 4–15 seconds.');
+          setSourceVideoSeconds(seconds);
+          setValues((current) => ({ ...current, [candidateId]: value, [GENERIC_VIDEO_DURATION_CANDIDATE]: Math.ceil(seconds) }));
+          setValidationError(null);
+        } catch (durationError) {
+          setValidationError(durationError instanceof Error ? durationError.message : 'Could not read video duration.');
+        }
+        return;
+      }
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(value.type) || !/\.(jpe?g|png|webp)$/i.test(value.name) || value.size <= 0 || value.size >= 10_000_000) {
+        setValidationError('Reference images must be JPG, PNG or WebP and each under 10 MB.');
+        return;
+      }
+    }
+    if (isGenericVideo && candidateId === GENERIC_VIDEO_SOURCE_CANDIDATE) {
+      setSourceVideoSeconds(null);
+      setValues((current) => ({ ...current, [candidateId]: null, [GENERIC_VIDEO_DURATION_CANDIDATE]: 5 }));
+    } else setValues((current) => ({ ...current, [candidateId]: value }));
+    setValidationError(null);
+  };
+
+  const changeGenericImages = (files: File[]) => {
+    if (files.length > 3) {
+      setValidationError('You can upload at most 3 reference images.');
+      return;
+    }
+    if (files.some((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !/\.(jpe?g|png|webp)$/i.test(file.name) || file.size <= 0 || file.size >= 10_000_000)) {
+      setValidationError('Each reference image must be JPG, PNG or WebP and under 10 MB.');
+      return;
+    }
+    setValues((current) => ({ ...current, ...Object.fromEntries(GENERIC_VIDEO_IMAGE_CANDIDATES.map((id, index) => [id, files[index] || null])) }));
+    setValidationError(null);
   };
 
   const isAssembling = execution?.status === 'assembling';
@@ -283,10 +366,12 @@ export const TemplateExperienceModal = ({
             <Button
               variant="gradient"
               className="w-full sm:flex-1"
-              disabled={paymentBusy || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting}
+              disabled={paymentBusy || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
               onClick={() => handleGenerate()}
             >
-              {!showCreditEstimate
+              {isGenericVideo && sourceVideoSeconds === null
+                ? 'Upload video to see price'
+                : !showCreditEstimate
                 ? 'Generate'
                 : estimatedCredits === 0
                   ? 'Free · Generate'
@@ -296,7 +381,7 @@ export const TemplateExperienceModal = ({
               <>
               <span className="text-xs font-medium text-slate-500">or</span>
               <Button variant="outline" className="w-full sm:flex-1"
-                disabled={paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting}
+                disabled={paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
                 onClick={() => handleGenerate('cash')}>
                 {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `$${(cashPriceCents / 100).toFixed(2)} · Generate`}
               </Button>
@@ -482,6 +567,7 @@ export const TemplateExperienceModal = ({
               </div>
             ))}
             {[...definition.blocks]
+              .filter((block) => !isGenericVideo || (block.candidateId !== GENERIC_VIDEO_DURATION_CANDIDATE && !GENERIC_VIDEO_IMAGE_CANDIDATES.includes(block.candidateId as typeof GENERIC_VIDEO_IMAGE_CANDIDATES[number])))
               .sort((left, right) => Number(right.primary) - Number(left.primary) || left.order - right.order)
               .map((block) => (
                 <React.Fragment key={block.candidateId}>
@@ -490,14 +576,18 @@ export const TemplateExperienceModal = ({
                     candidate={candidateById.get(block.candidateId)}
                     exampleUrl={block.example?.kind === 'media' ? detail.quickUseExampleUrls[block.example.assetKey] : undefined}
                     value={values[block.candidateId]}
-                    onChange={(value) => {
-                      setValues((current) => ({ ...current, [block.candidateId]: value }));
-                      setValidationError(null);
-                    }}
+                    onChange={(value) => { void changeInput(block.candidateId, value); }}
                   />
+                  {isGenericVideo && block.candidateId === GENERIC_VIDEO_SOURCE_CANDIDATE && (
+                    <GenericReferenceImages
+                      files={GENERIC_VIDEO_IMAGE_CANDIDATES.map((id) => values[id]).filter((file): file is File => file instanceof File)}
+                      onChange={changeGenericImages}
+                    />
+                  )}
                 </React.Fragment>
               ))}
           </div>
+          {isGenericVideo && sourceVideoSeconds !== null && <p className="mt-4 text-xs text-slate-500">Original: {sourceVideoSeconds.toFixed(1)}s · Output: {Math.ceil(sourceVideoSeconds)}s · 480p</p>}
           {validationError && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{validationError}</div>}
         </div>
       ) : (
@@ -793,6 +883,27 @@ const ExecutionPipeline = ({
     </div>
   );
 };
+
+const GenericReferenceImages = ({ files, onChange }: { files: File[]; onChange: (files: File[]) => void }) => (
+  <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+    <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">Reference images (optional)</div>
+    <p className="mb-3 text-xs text-slate-500">Up to 3 JPG, PNG or WebP images · each under 10 MB</p>
+    <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 px-4 text-center hover:border-purple-400 dark:border-slate-700">
+      <Images className="h-5 w-5 text-purple-500" />
+      <span className="mt-2 text-xs text-slate-500">Click to select up to 3 images</span>
+      <input className="hidden" type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+        onChange(Array.from(event.target.files || []));
+        event.target.value = '';
+      }} />
+    </label>
+    {files.length > 0 && <div className="mt-3 space-y-1.5">{files.map((file, index) => (
+      <div key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-white/5">
+        <span className="truncate text-slate-700 dark:text-slate-300">{file.name}</span>
+        <button type="button" className="text-slate-500 hover:text-red-500" aria-label={`Remove ${file.name}`} onClick={() => onChange(files.filter((_, fileIndex) => fileIndex !== index))}><X className="h-4 w-4" /></button>
+      </div>
+    ))}</div>}
+  </div>
+);
 
 const QuickUseInput = ({
   block,
