@@ -72,7 +72,7 @@ async function getOrCreateTemplateProduct(
     },
     body: JSON.stringify({
       name: quote.templateName,
-      description: "One generation of the selected Lazora video template.",
+      description: "Credits for one generation of the selected Lazora template.",
       tax_category: "saas",
       price: {
         type: "one_time_price", currency: "USD", price: quote.priceCents,
@@ -126,8 +126,29 @@ async function quoteTemplateCashPurchase(
   if (versionError || assetsError || !version) throw new Error("Could not verify template price");
   const workflow = version.workflow as { steps?: Array<Record<string, unknown>> } | null;
   const steps = workflow?.steps;
-  if (!Array.isArray(steps) || steps.length !== 1 || steps[0]?.capability !== "video.seedance_reference") {
-    throw new Error("Cash checkout is only available for single-step Seedance templates");
+  if (!Array.isArray(steps) || steps.length === 0) throw new Error("This template has no published workflow");
+  const requestedCredits = Number(metadata.estimatedCredits);
+  if (!Number.isSafeInteger(requestedCredits) || requestedCredits < 1 || requestedCredits > 20000) {
+    throw new Error("Invalid template credit quote");
+  }
+  const templateName = String(version.display_name || version.name || "Lazora template generation").trim().slice(0, 100);
+  const publishedBlocks = (version.quick_use_definition as { blocks?: Array<{ candidateId?: string }> } | null)?.blocks;
+  const firstInputs = steps[0]?.inputs as Array<Record<string, unknown>> | undefined;
+  const isLegacyDancingCats = templateId === "5a24ca4b-9159-4eb1-b9f4-7c1a397c2600"
+    && Number((steps[0]?.parameters as Record<string, unknown> | undefined)?.duration ?? 5) === 5
+    && ((steps[0]?.parameters as Record<string, unknown> | undefined)?.quality ?? "480p") === "480p";
+  const isFixedSeedance = steps.length === 1 && steps[0]?.capability === "video.seedance_reference"
+    && (isLegacyDancingCats || Number.isSafeInteger(Number((steps[0].parameters as Record<string, unknown> | undefined)?.cashPriceCents)))
+    && Array.isArray(publishedBlocks) && Array.isArray(firstInputs)
+    && !publishedBlocks.some((block) => block.candidateId?.startsWith("quick-use:setting:"))
+    && !firstInputs.filter((input) => input.assetType === "video").some((input) =>
+      publishedBlocks.some((block) => block.candidateId === `quick-use:input:${encodeURIComponent(String(steps[0].id))}:${encodeURIComponent(String(input.slot))}`));
+  if (!isFixedSeedance) {
+    if (!Array.isArray(publishedBlocks) || publishedBlocks.length === 0) throw new Error("This template has no published Quick Use form");
+    // The payment grants exactly the quoted credits. Generation still uses the
+    // normal credit deduction, so a manipulated quote cannot generate for less.
+    const priceCents = Math.max(199, Math.ceil(requestedCredits * 1.1 / 100) * 100 - 1);
+    return { credits: requestedCredits, priceCents, templateId, versionId, templateName };
   }
   const step = steps[0];
   const parameters = step.parameters as Record<string, unknown> | undefined;
@@ -148,7 +169,7 @@ async function quoteTemplateCashPurchase(
   const referenceSeconds = videoInputs.reduce((sum, input) => sum + assetDurations.get(String(input.templateAssetId || ""))!, 0);
   const duration = Number(parameters?.duration);
   const quality = String(parameters?.quality || "480p");
-  const priceCents = Number(parameters?.cashPriceCents);
+  const priceCents = isLegacyDancingCats ? 199 : Number(parameters?.cashPriceCents);
   const adjustment = Number(parameters?.priceAdjustmentCredits || 0);
   if (!Number.isFinite(referenceSeconds) || referenceSeconds < 2 || referenceSeconds > 15
     || !Number.isSafeInteger(duration) || duration < 4 || duration > 15
@@ -163,7 +184,6 @@ async function quoteTemplateCashPurchase(
   const base = legacy ? 123 : Math.ceil((Math.max(referenceSeconds, duration) + duration) * rate * 195 - 1e-9);
   const credits = Math.max(1, base + adjustment);
   if (credits !== Number(metadata.estimatedCredits)) throw new Error("The template price changed. Refresh and try again.");
-  const templateName = String(version.display_name || version.name || "Lazora template generation").trim().slice(0, 100);
   return { credits, priceCents, templateId, versionId, templateName };
 }
 

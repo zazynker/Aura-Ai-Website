@@ -17,6 +17,7 @@ import type {
 import { DialogueEditor } from './DialogueEditor';
 import { QuickUseNumberControl } from './QuickUseNumberControl';
 import { estimateQuickUseCreditsDetailed } from '../../utils/quickUseCredits';
+import { suggestTemplateCashPriceCents } from '../../utils/seedancePricing';
 
 export type QuickUseInputValue = JsonPrimitive | File | null;
 export type QuickUseInputValues = Record<string, QuickUseInputValue>;
@@ -137,10 +138,21 @@ export const TemplateExperienceModal = ({
     [definition, detail?.quickUseCreditSteps, detail?.quickUseStepReuseEnabled, values],
   );
   const estimatedCredits = creditEstimate.total;
-  const cashPriceCents = detail?.quickUseCreditSteps.length === 1
+  const fixedSeedanceStep = detail?.quickUseCreditSteps.length === 1
     && detail.quickUseCreditSteps[0].capability === 'video.seedance_reference'
-    ? Number(detail.quickUseCreditSteps[0].parameters.cashPriceCents) : 0;
-  const hasCashPrice = Number.isSafeInteger(cashPriceCents) && cashPriceCents >= 199 && cashPriceCents <= 100000;
+    ? detail.quickUseCreditSteps[0] : null;
+  const hasVariableSeedanceInputs = Boolean(fixedSeedanceStep && (
+    definition?.blocks.some((block) => block.candidateId.startsWith('quick-use:setting:'))
+    || fixedSeedanceStep.seedanceVideoInputs?.some((input) =>
+      definition?.blocks.some((block) => block.candidateId === `quick-use:input:${encodeURIComponent(fixedSeedanceStep.id)}:${encodeURIComponent(input.slot)}`))
+  ));
+  const isLegacyDancingCats = detail?.id === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600'
+    && fixedSeedanceStep?.seedanceLegacyPrice === true && !hasVariableSeedanceInputs;
+  const configuredCashPriceCents = fixedSeedanceStep && !hasVariableSeedanceInputs
+    ? (isLegacyDancingCats ? 199 : Number(fixedSeedanceStep.parameters.cashPriceCents)) : 0;
+  const cashPriceCents = Number.isSafeInteger(configuredCashPriceCents) && configuredCashPriceCents >= 199
+    ? configuredCashPriceCents : suggestTemplateCashPriceCents(estimatedCredits);
+  const hasCashPrice = estimatedCredits <= 20000 && Number.isSafeInteger(cashPriceCents) && cashPriceCents >= 199 && cashPriceCents <= 100000;
 
   useEffect(() => {
     if (!definition) {
