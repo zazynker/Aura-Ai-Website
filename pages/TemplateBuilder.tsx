@@ -3534,7 +3534,7 @@ export const TemplateBuilder = () => {
                               <button type="button" onClick={() => updateImageToVideoSettings({ cashPriceMode: 'auto', cashPriceCents: suggestedCashCents })}
                                 className="rounded border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">Use suggested ${ (suggestedCashCents / 100).toFixed(2) }</button>
                             </div>
-                            <p className="mt-1 text-[11px] text-slate-500">{activeStep.videoParams?.cashPriceMode === 'manual' ? 'Manual override' : 'Auto from credits (based on the $22 / 2,000-credit pack)'} · fixed checkout price is created automatically on first purchase; applicable tax is added at checkout. Estimated EvoLink cost ${estimatedProviderUsd.toFixed(2)} · estimated after assumed Dodo 5% + $0.50: ${estimatedNetUsd.toFixed(2)} before other costs.</p>
+                            <p className="mt-1 text-[11px] text-slate-500">Cash checkout is unavailable during the payment-provider migration. Estimated EvoLink cost ${estimatedProviderUsd.toFixed(2)}. Recheck the final price and payment fees before reopening sales.</p>
                             {estimatedNetUsd < estimatedProviderUsd && <p className="mt-1 text-xs font-medium text-red-600">Warning: this cash price is below estimated generation cost after payment fees.</p>}
                           </div>;
                         })()}

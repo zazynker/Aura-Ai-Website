@@ -253,6 +253,9 @@ function getBilling(countryCode: string) {
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "Method not allowed" });
+  // Legacy Dodo endpoint is deliberately closed to new purchases. Keep the
+  // historical webhook separately for existing refunds and subscriptions.
+  return json(503, { error: "New purchases are unavailable during payment migration" });
 
   try {
     const authHeader = req.headers.get("Authorization");

@@ -7,7 +7,6 @@ import { Modal } from '../components/ui/Modal';
 import { Button } from '../components/ui/Button';
 import { fetchPublishedTemplates } from '../utils/templatePublicApi';
 import { AuthGateModal } from '../components/AuthGateModal';
-import { WelcomeGiftModal } from '../components/WelcomeGiftModal';
 import type { RealTemplateDetail } from '../utils/templateDetailApi';
 import type { QuickUseInputValues } from '../components/template/TemplateExperienceModal';
 import {
@@ -19,8 +18,6 @@ import {
   useQuickUseRun,
 } from '../utils/quickUseRunManager';
 import { fetchUserCredits, getUserGenerationCount } from '../utils/api';
-import { DODO_PRODUCTS, isQuickUseSingleProductConfigured, openDodoOverlayCheckout } from '../utils/dodoPayments';
-import { supabase } from '../utils/supabase';
 import { GENERIC_VIDEO_TEMPLATE_ID, GENERIC_VIDEO_TEMPLATE_SLUG } from '../utils/genericVideoTemplate';
 import {
   clearQuickUseGuestDraft,
@@ -345,8 +342,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   const [experienceLoading, setExperienceLoading] = useState(false);
   const [experienceError, setExperienceError] = useState<string | null>(null);
   const [restoredQuickUseValues, setRestoredQuickUseValues] = useState<QuickUseInputValues | null>(null);
-  const [showQuickUseGift, setShowQuickUseGift] = useState(false);
-  const [paymentBusy, setPaymentBusy] = useState(false);
+  const paymentBusy = false;
   const quickUseSubmitRef = useRef(false);
 
   // The run itself lives outside this component. Home renders it while its
@@ -665,10 +661,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     const { data } = await fetchUserCredits();
     if (data) updateUser({ credits: data.credits, welcomeGiftEligible: data.welcomeGiftEligible,
       welcomeGiftRedeemed: data.welcomeGiftRedeemed });
-    const eligible = data ? data.welcomeGiftEligible && !data.welcomeGiftRedeemed
-      : user.welcomeGiftEligible && !user.welcomeGiftRedeemed;
-    if (eligible) setShowQuickUseGift(true);
-    else navigate('/pricing');
+    navigate('/pricing');
   };
 
   const handleQuickUseGenerate = async (values: QuickUseInputValues, estimatedCredits: number) => {
@@ -728,70 +721,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       quickUseSubmitRef.current = false;
     }
   };
-
-  const handleQuickUsePay = async (values: QuickUseInputValues, estimatedCredits: number) => {
-    if (!user || !selectedTemplateForModal || !experienceDetail || quickUseSubmitRef.current) return;
-    quickUseSubmitRef.current = true;
-    setPaymentBusy(true);
-    try {
-      let sourceVideoPath: string | undefined;
-      if (selectedTemplateForModal.id === GENERIC_VIDEO_TEMPLATE_ID) {
-        const file = values['quick-use:input:edit-video:source_video'];
-        if (!(file instanceof File)) throw new Error('Upload your original video first.');
-        const extension = file.type === 'video/quicktime' ? 'mov' : 'mp4';
-        sourceVideoPath = `${user.id}/quick-use-inputs/cash-quote/${crypto.randomUUID()}.${extension}`;
-        const { error: uploadError } = await supabase.storage.from('user-uploads').upload(sourceVideoPath, file, {
-          contentType: file.type, upsert: false,
-        });
-        if (uploadError) throw new Error(`Could not verify your video for checkout: ${uploadError.message}`);
-      }
-      await openDodoOverlayCheckout({
-        productId: DODO_PRODUCTS.QUICK_USE_SINGLE,
-        customerEmail: user.email,
-        customerId: user.id,
-        successUrl: `${window.location.origin}/#/`,
-        cancelUrl: `${window.location.origin}/#/`,
-        metadata: {
-          purchaseType: 'quick_use_single_generation',
-          templateId: selectedTemplateForModal.id,
-          templateVersionId: experienceDetail.versionId,
-          estimatedCredits: String(Math.max(1, Math.ceil(estimatedCredits))),
-          ...(sourceVideoPath ? { sourceVideoPath } : {}),
-        },
-        country: 'US',
-      }, {
-        onSuccess: async (paymentId) => {
-          // Dodo's webhook credits the account. Wait briefly for that server
-          // update for this exact payment, then start the selected template.
-          for (let attempt = 0; attempt < 15; attempt += 1) {
-            const { data: paid } = paymentId !== 'unknown'
-              ? await supabase.rpc('has_my_template_cash_payment', { p_payment_id: paymentId })
-              : { data: false };
-            if (paid) {
-              const latest = await fetchUserCredits();
-              if (latest.data && latest.data.credits >= estimatedCredits) {
-                updateUser({ credits: latest.data.credits });
-                addToast('success', 'Payment received. Starting your generation…');
-                quickUseSubmitRef.current = false;
-                setPaymentBusy(false);
-                await handleQuickUseGenerate(values, estimatedCredits);
-                return;
-              }
-            }
-            await new Promise((resolve) => window.setTimeout(resolve, 2_000));
-          }
-          addToast('info', 'Payment received. Credits may take a moment to appear; please press Generate when they arrive.');
-        },
-        onFailed: () => addToast('error', 'Payment failed. Please try again.'),
-      });
-    } catch (error) {
-      addToast('error', error instanceof Error ? error.message : 'Unable to open checkout.');
-    } finally {
-      quickUseSubmitRef.current = false;
-      setPaymentBusy(false);
-    }
-  };
-
 
   const handleAction = (e: React.MouseEvent, type: 'share' | 'collect', t: Template) => {
     e.stopPropagation();
@@ -1159,7 +1088,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       {experienceMode && (
         <React.Suspense fallback={null}>
           <TemplateExperienceModal
-            isOpen={!showQuickUseGift}
+            isOpen
             mode={experienceMode}
             detail={experienceDetail}
             loading={experienceLoading}
@@ -1172,7 +1101,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             onClose={closeTemplateExperience}
             onUse={switchExperienceToUse}
             onGenerate={handleQuickUseGenerate}
-            onPayPerUse={user && isQuickUseSingleProductConfigured ? handleQuickUsePay : undefined}
             paymentBusy={paymentBusy}
             onMinimize={closeTemplateExperience}
             onCancel={cancelQuickUseRun}
@@ -1180,7 +1108,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
           />
         </React.Suspense>
       )}
-      {showQuickUseGift && <WelcomeGiftModal isOpen onClose={() => setShowQuickUseGift(false)} />}
       <AuthGateModal
         isOpen={modalType === 'auth'}
         onClose={() => setModalType(null)}
