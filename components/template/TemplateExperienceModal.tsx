@@ -395,13 +395,13 @@ export const TemplateExperienceModal = ({
                   ? 'Free · Generate'
                   : `${estimatedCredits} credits · Generate`}
             </Button>
-            {showCreditEstimate && onPayPerUse && estimatedCredits > 0 && hasCashPrice && !isAdminDemoArmed && (
+            {showCreditEstimate && estimatedCredits > 0 && hasCashPrice && !isAdminDemoArmed && (
               <>
               <span className="text-xs font-medium text-slate-500">or</span>
               <Button variant="outline" size={isGenericVideo ? 'sm' : 'md'} className={isGenericVideo ? 'min-w-0 flex-1 px-2 text-xs sm:text-sm' : 'w-full sm:flex-1'}
-                disabled={paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
+                disabled={!onPayPerUse || paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
                 onClick={() => handleGenerate('cash')}>
-                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `$${(cashPriceCents / 100).toFixed(2)} · Generate`}
+                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `$${(cashPriceCents / 100).toFixed(2)} · ${onPayPerUse ? 'Generate' : 'One-time checkout coming soon'}`}
               </Button>
               </>
             )}
