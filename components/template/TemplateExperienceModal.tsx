@@ -433,11 +433,11 @@ export const TemplateExperienceModal = ({
         onClose();
       }}
       title={modalTitle}
-      size={mode === 'view' ? 'xl' : isGenericVideo ? 'lg' : 'md'}
+      size={mode === 'view' ? 'xl' : 'md'}
       compact={isGenericVideo && mode === 'use' && !isExecuting && !execution}
       footer={footer}
       headerActions={busyHeaderActions}
-      className={mode === 'view' ? 'max-w-5xl' : isGenericVideo ? 'max-w-3xl' : 'max-w-xl'}
+      className={mode === 'view' ? 'max-w-5xl' : isGenericVideo ? 'max-w-[520px]' : 'max-w-xl'}
       dismissible={!isBusy}
     >
       {loading ? (
@@ -553,8 +553,8 @@ export const TemplateExperienceModal = ({
         </div>
       ) : detail && definition ? (
         isGenericVideo ? (
-          <div className="space-y-2">
-            <div className="grid gap-2 sm:grid-cols-2">
+          <div className="space-y-3">
+            <div className="space-y-3">
               <GenericVideoInput
                 file={values[GENERIC_VIDEO_SOURCE_CANDIDATE] instanceof File ? values[GENERIC_VIDEO_SOURCE_CANDIDATE] as File : null}
                 onChange={(file) => { void changeInput(GENERIC_VIDEO_SOURCE_CANDIDATE, file); }}
@@ -564,11 +564,11 @@ export const TemplateExperienceModal = ({
                 onChange={changeGenericImages}
               />
             </div>
-            <div className="rounded-xl border-2 border-orange-400 bg-orange-50/70 p-2.5 dark:border-orange-500/70 dark:bg-orange-500/10">
+            <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
               <label htmlFor="generic-video-prompt" className="mb-1.5 block text-sm font-semibold text-slate-900 dark:text-white">Describe the changes <span className="text-red-500">*</span></label>
               <textarea
                 id="generic-video-prompt"
-                className="h-[clamp(3rem,10dvh,4rem)] w-full resize-none rounded-lg border border-orange-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-orange-500 dark:border-orange-500/30 dark:bg-slate-900 dark:text-white [@media(max-height:600px)]:h-12 [@media(max-height:600px)]:py-1"
+                className="h-20 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-purple-400 dark:border-slate-700 dark:bg-slate-950 dark:text-white [@media(max-height:600px)]:h-12 [@media(max-height:600px)]:py-1"
                 maxLength={2000}
                 value={typeof values[GENERIC_VIDEO_PROMPT_CANDIDATE] === 'string' ? values[GENERIC_VIDEO_PROMPT_CANDIDATE] as string : ''}
                 placeholder="Replace the character in the video with the character in the photo."
@@ -908,11 +908,11 @@ const ExecutionPipeline = ({
 const GenericVideoInput = ({ file, onChange }: { file: File | null; onChange: (file: File | null) => void }) => {
   const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : null, [file]);
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
-  return <div className="min-w-0 rounded-xl border-2 border-purple-400 bg-purple-50/70 p-2.5 dark:border-purple-500/70 dark:bg-purple-500/10">
+  return <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
     <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">Original video <span className="text-red-500">*</span></div>
     <p className="mb-2 text-[11px] text-slate-500">MP4 or MOV · 4–15s · up to 25 MB</p>
     <div className="relative">
-      <label className="relative flex h-[clamp(4rem,14dvh,7rem)] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-purple-300 bg-white text-center dark:bg-slate-950 [@media(max-height:600px)]:h-14">
+      <label className="relative flex h-[18dvh] min-h-20 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center dark:border-slate-700 dark:bg-slate-950 sm:h-[26dvh] sm:max-h-64 [@media(max-height:600px)]:h-[16dvh]">
         {previewUrl ? <video src={previewUrl} className="h-full w-full bg-slate-950 object-contain" muted playsInline preload="metadata" /> : <span className="flex flex-col items-center gap-1 text-xs text-purple-600"><Video className="h-5 w-5" />Click to upload video</span>}
         <input type="file" className="hidden" accept="video/mp4,video/quicktime" onChange={(event) => { onChange(event.target.files?.[0] || null); event.target.value = ''; }} />
       </label>
@@ -924,15 +924,15 @@ const GenericVideoInput = ({ file, onChange }: { file: File | null; onChange: (f
 const GenericReferenceImages = ({ files, onChange }: { files: File[]; onChange: (files: File[]) => void }) => {
   const urls = useMemo(() => files.map((file) => URL.createObjectURL(file)), [files[0], files[1], files[2]]);
   useEffect(() => () => { urls.forEach((url) => URL.revokeObjectURL(url)); }, [urls]);
-  return <div className="min-w-0 rounded-xl border-2 border-sky-400 bg-sky-50/70 p-2.5 dark:border-sky-500/70 dark:bg-sky-500/10">
+  return <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
     <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">Reference images (optional)</div>
     <p className="mb-2 text-[11px] text-slate-500">Up to 3 JPG, PNG or WebP · each under 10 MB</p>
-    <label className={`flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-sky-300 bg-white text-center dark:bg-slate-950 ${files.length ? 'h-9' : 'h-[clamp(4rem,14dvh,7rem)] [@media(max-height:600px)]:h-14'}`}>
-      <span className="flex items-center gap-2 text-xs text-sky-600"><Images className="h-5 w-5" />{files.length ? 'Replace images' : 'Click to select images'}</span>
+    <label className={`flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center dark:border-slate-700 dark:bg-slate-950 ${files.length ? 'h-9' : 'h-16 [@media(max-height:600px)]:h-12'}`}>
+      <span className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300"><Images className="h-5 w-5" />{files.length ? 'Replace images' : 'Click to select images'}</span>
       <input className="hidden" type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => { onChange(Array.from(event.target.files || [])); event.target.value = ''; }} />
     </label>
     {files.length > 0 && <div className="mt-2 flex gap-2">{files.map((file, index) => (
-      <div key={`${file.name}-${index}`} className="relative h-[clamp(2.5rem,8dvh,4rem)] min-w-0 flex-1 overflow-hidden rounded-lg border border-sky-200 bg-white dark:border-sky-500/40 [@media(max-height:600px)]:h-8">
+      <div key={`${file.name}-${index}`} className="relative h-[clamp(2.5rem,8dvh,4rem)] min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 [@media(max-height:600px)]:h-8">
         <img src={urls[index]} alt={`Reference image ${index + 1}`} title={file.name} className="h-full w-full object-cover" />
         <button type="button" className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white" aria-label={`Remove ${file.name}`} onClick={() => onChange(files.filter((_, fileIndex) => fileIndex !== index))}><X className="h-3 w-3" /></button>
       </div>
