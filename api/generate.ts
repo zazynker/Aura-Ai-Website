@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { fal } from "@fal-ai/client";
 import { createClient } from "@supabase/supabase-js";
+import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
 
 export const config = { maxDuration: 60 };
 
@@ -1516,6 +1517,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         error: `Prompt too long (max ${MAX_PROMPT_LENGTH} characters)`,
         code: "INVALID_INPUT",
       });
+    }
+    try {
+      await screenGenerationIfConfigured(prompt, `${user.id}:image:${requestId}`);
+    } catch (error) {
+      const failure = moderationFailure(error);
+      return res.status(503).json({ success: false, ...failure, error: failure.message, requestId });
     }
 
     // 验证 imageSize - 只允许指定值

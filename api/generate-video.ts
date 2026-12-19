@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { prepareSeedanceTemplateRequest, SEEDANCE_ENDPOINT, submitSeedanceJob } from './_seedanceReference.js';
+import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
 
 type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference';
 type CharacterOrientation = 'video' | 'image';
@@ -171,6 +172,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         await checkRateLimit(supabase, user.id);
         const userData = await checkCredits(supabase, user.id, prepared.credits);
+        try {
+          await screenGenerationIfConfigured(prepared.payload.prompt, `${user.id}:video:${body.templateRunId}:${body.templateStepId}`);
+        } catch (error) {
+          const failure = moderationFailure(error);
+          return sendError(res, 503, failure.code, failure.message);
+        }
         const requestId = await submitSeedanceJob(apiKey, prepared.payload);
         const { data: deduction, error: deductError } = await supabase.rpc('deduct_generation_credits', {
           p_user_id: user.id,
@@ -220,6 +227,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const userData = await checkCredits(supabase, user.id, requiredCredits);
     assertProAccess(mode, body, requestedOutputCount, userData);
     const payload = buildFalPayload(mode, body);
+    try {
+      await screenGenerationIfConfigured(
+        (typeof body.prompt === 'string' && body.prompt.trim()) ? body.prompt : `${mode} video generation with supplied reference media`,
+        `${user.id}:video:${body.templateRunId || 'direct'}:${body.templateStepId || crypto.randomUUID()}`,
+      );
+    } catch (error) {
+      const failure = moderationFailure(error);
+      return sendError(res, 503, failure.code, failure.message);
+    }
 
     console.log('[generate-video] Submitting Fal job:', {
       mode,

@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { fal } from '@fal-ai/client';
 import { createClient } from '@supabase/supabase-js';
+import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
 
 export const config = { maxDuration: 300 };
 
@@ -160,6 +161,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         required: requiredCredits,
         available: Number(userData.credits) || 0,
       });
+    }
+
+    try {
+      await screenGenerationIfConfigured(text, `${user.id}:audio:${body.templateRunId || 'direct'}:${body.templateStepId || crypto.randomUUID()}`);
+    } catch (error) {
+      const failure = moderationFailure(error);
+      throw new ApiError(503, failure.code, failure.message);
     }
 
     fal.config({ credentials: falKey });
