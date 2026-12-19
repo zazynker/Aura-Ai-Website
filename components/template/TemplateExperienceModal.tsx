@@ -433,7 +433,7 @@ export const TemplateExperienceModal = ({
         onClose();
       }}
       title={modalTitle}
-      size={mode === 'view' ? 'xl' : 'md'}
+      size={mode === 'view' ? 'xl' : isGenericVideo ? 'lg' : 'md'}
       compact={isGenericVideo && mode === 'use' && !isExecuting && !execution}
       footer={footer}
       headerActions={busyHeaderActions}
@@ -911,11 +911,13 @@ const GenericVideoInput = ({ file, onChange }: { file: File | null; onChange: (f
   return <div className="min-w-0 rounded-xl border-2 border-purple-400 bg-purple-50/70 p-2.5 dark:border-purple-500/70 dark:bg-purple-500/10">
     <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">Original video <span className="text-red-500">*</span></div>
     <p className="mb-2 text-[11px] text-slate-500">MP4 or MOV · 4–15s · up to 25 MB</p>
-    <label className="relative flex h-[clamp(4rem,14dvh,7rem)] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-purple-300 bg-white text-center dark:bg-slate-950">
-      {previewUrl ? <video src={previewUrl} className="h-full w-full bg-slate-950 object-contain" muted playsInline preload="metadata" /> : <span className="flex flex-col items-center gap-1 text-xs text-purple-600"><Video className="h-5 w-5" />Click to upload video</span>}
-      <input type="file" className="hidden" accept="video/mp4,video/quicktime" onChange={(event) => { onChange(event.target.files?.[0] || null); event.target.value = ''; }} />
-    </label>
-    {file && <div className="mt-1.5 flex min-w-0 items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300"><span className="truncate" title={file.name}>{file.name}</span><button type="button" className="shrink-0 text-slate-500 hover:text-red-500" aria-label="Remove video" onClick={() => onChange(null)}><X className="h-4 w-4" /></button></div>}
+    <div className="relative">
+      <label className="relative flex h-[clamp(4rem,14dvh,7rem)] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-purple-300 bg-white text-center dark:bg-slate-950">
+        {previewUrl ? <video src={previewUrl} className="h-full w-full bg-slate-950 object-contain" muted playsInline preload="metadata" /> : <span className="flex flex-col items-center gap-1 text-xs text-purple-600"><Video className="h-5 w-5" />Click to upload video</span>}
+        <input type="file" className="hidden" accept="video/mp4,video/quicktime" onChange={(event) => { onChange(event.target.files?.[0] || null); event.target.value = ''; }} />
+      </label>
+      {file && <><span className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-lg bg-slate-950/75 px-2 py-1 text-[11px] text-white" title={file.name}>{file.name}</span><button type="button" className="absolute right-1 top-1 rounded-full bg-slate-950/75 p-1 text-white" aria-label="Remove video" onClick={() => onChange(null)}><X className="h-3.5 w-3.5" /></button></>}
+    </div>
   </div>;
 };
 
