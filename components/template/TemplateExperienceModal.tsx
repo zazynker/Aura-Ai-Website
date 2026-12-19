@@ -18,7 +18,7 @@ import { DialogueEditor } from './DialogueEditor';
 import { QuickUseNumberControl } from './QuickUseNumberControl';
 import { estimateQuickUseCreditsDetailed } from '../../utils/quickUseCredits';
 import { estimateSeedanceCredits, suggestTemplateCashPriceCents } from '../../utils/seedancePricing';
-import { GENERIC_VIDEO_DURATION_CANDIDATE, GENERIC_VIDEO_IMAGE_CANDIDATES, GENERIC_VIDEO_SOURCE_CANDIDATE, GENERIC_VIDEO_TEMPLATE_ID, genericVideoCashPriceCents } from '../../utils/genericVideoTemplate';
+import { GENERIC_VIDEO_DURATION_CANDIDATE, GENERIC_VIDEO_IMAGE_CANDIDATES, GENERIC_VIDEO_PROMPT_CANDIDATE, GENERIC_VIDEO_SOURCE_CANDIDATE, GENERIC_VIDEO_TEMPLATE_ID, genericVideoCashPriceCents } from '../../utils/genericVideoTemplate';
 import { readVideoDuration } from '../../utils/videoDuration';
 
 export type QuickUseInputValue = JsonPrimitive | File | null;
@@ -362,10 +362,11 @@ export const TemplateExperienceModal = ({
                   : `${creditEstimate.reusedStepIds.length} unchanged ${creditEstimate.reusedStepIds.length === 1 ? 'shot is' : 'shots are'} reused for free.`}
               </p>
             )}
-            <div className="flex flex-col items-center gap-2 sm:flex-row">
+            <div className={`flex items-center gap-2 ${isGenericVideo ? 'flex-row' : 'flex-col sm:flex-row'}`}>
             <Button
               variant="gradient"
-              className="w-full sm:flex-1"
+              size={isGenericVideo ? 'sm' : 'md'}
+              className={isGenericVideo ? 'min-w-0 flex-1 px-2 text-xs sm:text-sm' : 'w-full sm:flex-1'}
               disabled={paymentBusy || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
               onClick={() => handleGenerate()}
             >
@@ -380,7 +381,7 @@ export const TemplateExperienceModal = ({
             {showCreditEstimate && onPayPerUse && estimatedCredits > 0 && hasCashPrice && !isAdminDemoArmed && (
               <>
               <span className="text-xs font-medium text-slate-500">or</span>
-              <Button variant="outline" className="w-full sm:flex-1"
+              <Button variant="outline" size={isGenericVideo ? 'sm' : 'md'} className={isGenericVideo ? 'min-w-0 flex-1 px-2 text-xs sm:text-sm' : 'w-full sm:flex-1'}
                 disabled={paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
                 onClick={() => handleGenerate('cash')}>
                 {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `$${(cashPriceCents / 100).toFixed(2)} · Generate`}
@@ -408,7 +409,7 @@ export const TemplateExperienceModal = ({
           ? 'Cancelled'
         : execution?.status === 'failed'
           ? 'Generation failed'
-          : 'Quick Use';
+          : isGenericVideo ? 'Edit Your Video' : 'Quick Use';
   const modalTitle = mode === 'use' && isAdmin && !adminDemoOpen && !execution && !isBusy
     ? <button type="button" onClick={() => setAdminDemoOpen(true)} className="select-none text-left">{modalTitleText}</button>
     : modalTitleText;
@@ -433,9 +434,10 @@ export const TemplateExperienceModal = ({
       }}
       title={modalTitle}
       size={mode === 'view' ? 'xl' : 'md'}
+      compact={isGenericVideo && mode === 'use' && !isExecuting && !execution}
       footer={footer}
       headerActions={busyHeaderActions}
-      className={mode === 'view' ? 'max-w-5xl' : 'max-w-xl'}
+      className={mode === 'view' ? 'max-w-5xl' : isGenericVideo ? 'max-w-3xl' : 'max-w-xl'}
       dismissible={!isBusy}
     >
       {loading ? (
@@ -550,7 +552,33 @@ export const TemplateExperienceModal = ({
           </div>
         </div>
       ) : detail && definition ? (
-        <div className="mx-auto max-w-2xl">
+        isGenericVideo ? (
+          <div className="space-y-2">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <GenericVideoInput
+                file={values[GENERIC_VIDEO_SOURCE_CANDIDATE] instanceof File ? values[GENERIC_VIDEO_SOURCE_CANDIDATE] as File : null}
+                onChange={(file) => { void changeInput(GENERIC_VIDEO_SOURCE_CANDIDATE, file); }}
+              />
+              <GenericReferenceImages
+                files={GENERIC_VIDEO_IMAGE_CANDIDATES.map((id) => values[id]).filter((file): file is File => file instanceof File)}
+                onChange={changeGenericImages}
+              />
+            </div>
+            <div className="rounded-xl border-2 border-orange-400 bg-orange-50/70 p-2.5 dark:border-orange-500/70 dark:bg-orange-500/10">
+              <label htmlFor="generic-video-prompt" className="mb-1.5 block text-sm font-semibold text-slate-900 dark:text-white">Describe the changes <span className="text-red-500">*</span></label>
+              <textarea
+                id="generic-video-prompt"
+                className="h-[clamp(3rem,10dvh,4rem)] w-full resize-none rounded-lg border border-orange-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-orange-500 dark:border-orange-500/30 dark:bg-slate-900 dark:text-white"
+                maxLength={2000}
+                value={typeof values[GENERIC_VIDEO_PROMPT_CANDIDATE] === 'string' ? values[GENERIC_VIDEO_PROMPT_CANDIDATE] as string : ''}
+                placeholder="Replace the character in the video with the character in the photo."
+                onChange={(event) => { void changeInput(GENERIC_VIDEO_PROMPT_CANDIDATE, event.target.value); }}
+              />
+            </div>
+            {sourceVideoSeconds !== null && <p className="text-center text-[11px] text-slate-500">{sourceVideoSeconds.toFixed(1)}s input · {Math.ceil(sourceVideoSeconds)}s output · 480p</p>}
+            {validationError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{validationError}</div>}
+          </div>
+        ) : <div className="mx-auto max-w-2xl">
           {definition.subtitle && <p className="mb-6 text-sm text-slate-500">{definition.subtitle}</p>}
           <div className="space-y-3">
             {definition.resultChoiceLayoutEnabled !== true && (definition.timeline?.resultChoices || []).map((group) => (
@@ -578,16 +606,9 @@ export const TemplateExperienceModal = ({
                     value={values[block.candidateId]}
                     onChange={(value) => { void changeInput(block.candidateId, value); }}
                   />
-                  {isGenericVideo && block.candidateId === GENERIC_VIDEO_SOURCE_CANDIDATE && (
-                    <GenericReferenceImages
-                      files={GENERIC_VIDEO_IMAGE_CANDIDATES.map((id) => values[id]).filter((file): file is File => file instanceof File)}
-                      onChange={changeGenericImages}
-                    />
-                  )}
                 </React.Fragment>
               ))}
           </div>
-          {isGenericVideo && sourceVideoSeconds !== null && <p className="mt-4 text-xs text-slate-500">Original: {sourceVideoSeconds.toFixed(1)}s · Output: {Math.ceil(sourceVideoSeconds)}s · 480p</p>}
           {validationError && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{validationError}</div>}
         </div>
       ) : (
@@ -884,26 +905,38 @@ const ExecutionPipeline = ({
   );
 };
 
-const GenericReferenceImages = ({ files, onChange }: { files: File[]; onChange: (files: File[]) => void }) => (
-  <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-    <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">Reference images (optional)</div>
-    <p className="mb-3 text-xs text-slate-500">Up to 3 JPG, PNG or WebP images · each under 10 MB</p>
-    <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 px-4 text-center hover:border-purple-400 dark:border-slate-700">
-      <Images className="h-5 w-5 text-purple-500" />
-      <span className="mt-2 text-xs text-slate-500">Click to select up to 3 images</span>
-      <input className="hidden" type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-        onChange(Array.from(event.target.files || []));
-        event.target.value = '';
-      }} />
+const GenericVideoInput = ({ file, onChange }: { file: File | null; onChange: (file: File | null) => void }) => {
+  const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : null, [file]);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+  return <div className="min-w-0 rounded-xl border-2 border-purple-400 bg-purple-50/70 p-2.5 dark:border-purple-500/70 dark:bg-purple-500/10">
+    <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">Original video <span className="text-red-500">*</span></div>
+    <p className="mb-2 text-[11px] text-slate-500">MP4 or MOV · 4–15s · up to 25 MB</p>
+    <label className="relative flex h-[clamp(4rem,14dvh,7rem)] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-purple-300 bg-white text-center dark:bg-slate-950">
+      {previewUrl ? <video src={previewUrl} className="h-full w-full bg-slate-950 object-contain" muted playsInline preload="metadata" /> : <span className="flex flex-col items-center gap-1 text-xs text-purple-600"><Video className="h-5 w-5" />Click to upload video</span>}
+      <input type="file" className="hidden" accept="video/mp4,video/quicktime" onChange={(event) => { onChange(event.target.files?.[0] || null); event.target.value = ''; }} />
     </label>
-    {files.length > 0 && <div className="mt-3 space-y-1.5">{files.map((file, index) => (
-      <div key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-white/5">
-        <span className="truncate text-slate-700 dark:text-slate-300">{file.name}</span>
-        <button type="button" className="text-slate-500 hover:text-red-500" aria-label={`Remove ${file.name}`} onClick={() => onChange(files.filter((_, fileIndex) => fileIndex !== index))}><X className="h-4 w-4" /></button>
+    {file && <div className="mt-1.5 flex min-w-0 items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300"><span className="truncate" title={file.name}>{file.name}</span><button type="button" className="shrink-0 text-slate-500 hover:text-red-500" aria-label="Remove video" onClick={() => onChange(null)}><X className="h-4 w-4" /></button></div>}
+  </div>;
+};
+
+const GenericReferenceImages = ({ files, onChange }: { files: File[]; onChange: (files: File[]) => void }) => {
+  const urls = useMemo(() => files.map((file) => URL.createObjectURL(file)), [files[0], files[1], files[2]]);
+  useEffect(() => () => { urls.forEach((url) => URL.revokeObjectURL(url)); }, [urls]);
+  return <div className="min-w-0 rounded-xl border-2 border-sky-400 bg-sky-50/70 p-2.5 dark:border-sky-500/70 dark:bg-sky-500/10">
+    <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">Reference images (optional)</div>
+    <p className="mb-2 text-[11px] text-slate-500">Up to 3 JPG, PNG or WebP · each under 10 MB</p>
+    <label className={`flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-sky-300 bg-white text-center dark:bg-slate-950 ${files.length ? 'h-9' : 'h-[clamp(4rem,14dvh,7rem)]'}`}>
+      <span className="flex items-center gap-2 text-xs text-sky-600"><Images className="h-5 w-5" />{files.length ? 'Replace images' : 'Click to select images'}</span>
+      <input className="hidden" type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => { onChange(Array.from(event.target.files || [])); event.target.value = ''; }} />
+    </label>
+    {files.length > 0 && <div className="mt-2 flex gap-2">{files.map((file, index) => (
+      <div key={`${file.name}-${index}`} className="relative h-[clamp(2.5rem,8dvh,4rem)] min-w-0 flex-1 overflow-hidden rounded-lg border border-sky-200 bg-white dark:border-sky-500/40">
+        <img src={urls[index]} alt={`Reference image ${index + 1}`} title={file.name} className="h-full w-full object-cover" />
+        <button type="button" className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white" aria-label={`Remove ${file.name}`} onClick={() => onChange(files.filter((_, fileIndex) => fileIndex !== index))}><X className="h-3 w-3" /></button>
       </div>
     ))}</div>}
-  </div>
-);
+  </div>;
+};
 
 const QuickUseInput = ({
   block,
