@@ -69,6 +69,7 @@ interface TemplateExperienceModalProps {
   isAdmin?: boolean;
   initialValues?: QuickUseInputValues | null;
   showCreditEstimate?: boolean;
+  availableCredits?: number;
   onPayPerUse?: (values: QuickUseInputValues, estimatedCredits: number) => void | Promise<void>;
   paymentBusy?: boolean;
 }
@@ -105,6 +106,7 @@ export const TemplateExperienceModal = ({
   onReset,
   onUse,
   showCreditEstimate = true,
+  availableCredits,
   onPayPerUse,
   paymentBusy = false,
 }: TemplateExperienceModalProps) => {
@@ -163,6 +165,10 @@ export const TemplateExperienceModal = ({
     ? configuredCashPriceCents : suggestTemplateCashPriceCents(estimatedCredits);
   const hasCashPrice = (!isGenericVideo || sourceVideoSeconds !== null)
     && estimatedCredits <= 20000 && Number.isSafeInteger(cashPriceCents) && cashPriceCents >= 199 && cashPriceCents <= 100000;
+  // The displayed balance is only a hint. The server must re-quote and recheck
+  // the provider wallet before any checkout or generation is authorized.
+  const needsCheckout = showCreditEstimate && estimatedCredits > 0
+    && typeof availableCredits === 'number' && availableCredits < estimatedCredits;
 
   useEffect(() => {
     if (!definition) {
@@ -283,7 +289,7 @@ export const TemplateExperienceModal = ({
     onCancel?.();
   };
 
-  const handleGenerate = (payment: 'credits' | 'cash' = 'credits') => {
+  const handleGenerate = () => {
     if (!definition) return;
     if (isGenericVideo && sourceVideoSeconds === null) {
       setValidationError('Upload a valid 4–15 second original video first.');
@@ -296,7 +302,7 @@ export const TemplateExperienceModal = ({
     }
     setValidationError(null);
     if (paymentBusy) return;
-    if (payment === 'cash') {
+    if (needsCheckout) {
       void onPayPerUse?.(values, estimatedCredits);
       return;
     }
@@ -379,12 +385,11 @@ export const TemplateExperienceModal = ({
                   : `${creditEstimate.reusedStepIds.length} unchanged ${creditEstimate.reusedStepIds.length === 1 ? 'shot is' : 'shots are'} reused for free.`}
               </p>
             )}
-            <div className={`flex items-center gap-2 ${isGenericVideo ? 'flex-row' : 'flex-col sm:flex-row'}`}>
             <Button
               variant="gradient"
               size={isGenericVideo ? 'sm' : 'md'}
-              className={isGenericVideo ? 'min-w-0 flex-1 px-2 text-xs sm:text-sm' : 'w-full sm:flex-1'}
-              disabled={paymentBusy || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
+              className="w-full"
+              disabled={paymentBusy || (needsCheckout && (!onPayPerUse || !hasCashPrice)) || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
               onClick={() => handleGenerate()}
             >
               {isGenericVideo && sourceVideoSeconds === null
@@ -393,19 +398,11 @@ export const TemplateExperienceModal = ({
                 ? 'Generate'
                 : estimatedCredits === 0
                   ? 'Free · Generate'
-                  : `${estimatedCredits} credits · Generate`}
+                  : needsCheckout
+                    ? `${estimatedCredits} credits · $${(cashPriceCents / 100).toFixed(2)} one-time${onPayPerUse ? '' : ' (coming soon)'}`
+                    : `${estimatedCredits} credits · Generate${hasCashPrice ? ` ($${(cashPriceCents / 100).toFixed(2)} if needed)` : ''}`}
             </Button>
-            {showCreditEstimate && estimatedCredits > 0 && hasCashPrice && !isAdminDemoArmed && (
-              <>
-              <span className="text-xs font-medium text-slate-500">or</span>
-              <Button variant="outline" size={isGenericVideo ? 'sm' : 'md'} className={isGenericVideo ? 'min-w-0 flex-1 px-2 text-xs sm:text-sm' : 'w-full sm:flex-1'}
-                disabled={!onPayPerUse || paymentBusy || !generationAvailable || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
-                onClick={() => handleGenerate('cash')}>
-                {paymentBusy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting to checkout…</> : `$${(cashPriceCents / 100).toFixed(2)} · ${onPayPerUse ? 'Generate' : 'One-time checkout coming soon'}`}
-              </Button>
-              </>
-            )}
-            </div>
+            {needsCheckout && !onPayPerUse && <p className="text-center text-xs text-amber-600 dark:text-amber-400">One-time checkout is being connected. No charge will be made.</p>}
           </div>
       )
     : null;

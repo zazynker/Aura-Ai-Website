@@ -1097,6 +1097,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             isAdmin={Boolean(user?.isAdmin)}
             initialValues={restoredQuickUseValues}
             showCreditEstimate={Boolean(user)}
+            availableCredits={user?.credits}
             execution={executionProgress}
             onClose={closeTemplateExperience}
             onUse={switchExperienceToUse}
