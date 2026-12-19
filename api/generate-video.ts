@@ -146,6 +146,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         'Invalid video mode'
       );
     }
+    if (mode === 'lip_sync') {
+      return sendError(res, 403, 'FEATURE_UNAVAILABLE', 'Lip Sync is unavailable. No generation was started or charged.');
+    }
 
     if (mode === 'seedance_reference') {
       const apiKey = process.env.EVOLINK_API_KEY;

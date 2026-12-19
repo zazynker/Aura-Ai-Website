@@ -33,13 +33,6 @@ const features = [
     icon: Move,
     color: 'from-blue-500 to-indigo-500'
   },
-  { 
-    id: 'lip-sync' as FeatureType, 
-    name: 'Lip Sync', 
-    description: 'Animate faces to match audio', 
-    icon: Mic,
-    color: 'from-emerald-500 to-teal-500'
-  },
   /* { id: 'free-mode' as FeatureType, name: 'Free Mode', description: 'Full control over generation timeline', icon: Wand2, color: 'from-amber-500 to-orange-500' } */
 ];
 

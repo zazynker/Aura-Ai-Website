@@ -42,6 +42,7 @@ const Admin = lazy(() => import('./pages/Admin'));
 const Pricing = lazy(() => import('./pages/Pricing').then(m => ({ default: m.Pricing })));
 const Privacy = lazy(() => import('./pages/Privacy').then(m => ({ default: m.Privacy })));
 const Terms = lazy(() => import('./pages/Terms').then(m => ({ default: m.Terms })));
+const AcceptableUse = lazy(() => import('./pages/AcceptableUse').then(m => ({ default: m.AcceptableUse })));
 const About = lazy(() => import('./pages/About').then(m => ({ default: m.About })));
 const CreditRules = lazy(() => import('./pages/CreditRules').then(m => ({ default: m.CreditRules })));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword').then(m => ({ default: m.ForgotPassword })));
@@ -239,6 +240,7 @@ const AppContent = () => {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />
+          <Route path="/acceptable-use" element={<AcceptableUse />} />
           <Route path="/about" element={<About />} />
           <Route path="/credit-rules" element={<CreditRules />} />
           <Route path="/subscription" element={<ManageSubscription />} />

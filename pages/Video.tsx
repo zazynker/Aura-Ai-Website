@@ -182,7 +182,7 @@ const pendingJobsToVideoResults = (userId?: string): VideoResult[] =>
 const getFeatureFromSearch = (search: string): FeatureType => {
   const requestedMode = new URLSearchParams(search).get('mode');
   if (requestedMode === 'motion-control') return 'motion-control';
-  if (requestedMode === 'lip-sync') return 'lip-sync';
+  if (requestedMode === 'lip-sync') return 'image-to-video';
   if (requestedMode === 'free-mode') return 'free-mode';
   return 'image-to-video';
 };

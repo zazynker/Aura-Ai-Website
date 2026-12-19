@@ -27,6 +27,8 @@ export const Footer = () => {
             Terms of Service
           </Link>
           <span className="text-slate-200 dark:text-slate-700">·</span>
+          <Link to="/acceptable-use" className="hover:text-slate-900 dark:hover:text-white">Acceptable Use</Link>
+          <span className="text-slate-200 dark:text-slate-700">·</span>
           <Link 
             to="/credit-rules" 
             className="hover:text-slate-900 dark:hover:text-white transition-colors"
