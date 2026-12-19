@@ -1176,7 +1176,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
         isOpen={modalType === 'auth'}
         onClose={() => setModalType(null)}
         destination="/"
-        title="Sign up to use Lazora"
+        title="Sign up to use Dogmilk AI"
         description="Browsing and previewing templates is free. Create an account when you are ready to save or generate."
       />
     </div>

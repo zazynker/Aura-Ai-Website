@@ -1037,7 +1037,7 @@ export const Admin = () => {
             <div>
               <div className="mb-6">
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white">Template Review</h2>
-                <p className="text-sm text-slate-500">Review workflow templates before they appear on Lazora.</p>
+                <p className="text-sm text-slate-500">Review workflow templates before they appear on Dogmilk AI.</p>
                 <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-full text-sm font-medium">
                   {pendingTemplates.length} waiting for review
                 </div>

@@ -559,7 +559,7 @@ function isFalContentPolicyError(error: FalHttpError): boolean {
 
 function formatFalFailureMessage(providerMessage: string, fallback: string): string {
   const reason = (providerMessage || fallback).trim().replace(/[.\s]+$/, "");
-  return `Fal rejected the request: ${reason}. Please change the uploaded image or prompt and try again. No Lazora credits were deducted.`;
+  return `Fal rejected the request: ${reason}. Please change the uploaded image or prompt and try again. No Dogmilk AI credits were deducted.`;
 }
 
 function falTerminalFailure(error: FalHttpError): Extract<FalFinalizeResult, { state: "failed" }> {
@@ -724,7 +724,7 @@ async function finalizeFalPendingGeneration(
           ? "FAL_CONTENT_POLICY_VIOLATION"
           : "FAL_GENERATION_FAILED",
       error: status === "CANCELLED"
-        ? "Fal cancelled the image request. No Lazora credits were deducted."
+        ? "Fal cancelled the image request. No Dogmilk AI credits were deducted."
         : formatFalFailureMessage(
             statusError,
             contentPolicyFailure
@@ -972,7 +972,7 @@ function buildEvoLinkMjPrompt(body: GenerateRequestBody): string {
   const prompt = String(body.prompt || "").trim();
   if (/(^|\s)--[a-z]/i.test(prompt)) {
     throw new Error(
-      "Use Lazora's Midjourney settings instead of typing -- parameters in the prompt.",
+      "Use Dogmilk AI's Midjourney settings instead of typing -- parameters in the prompt.",
     );
   }
 
@@ -1121,7 +1121,7 @@ async function finalizeEvoLinkPendingGeneration(
       state: "failed",
       statusCode: 422,
       code: status.startsWith("cancel") ? "EVOLINK_CANCELLED" : "EVOLINK_GENERATION_FAILED",
-      error: `${evoLinkErrorMessage(task, "Midjourney generation failed.")} No Lazora credits were deducted.`,
+      error: `${evoLinkErrorMessage(task, "Midjourney generation failed.")} No Dogmilk AI credits were deducted.`,
     };
   }
   if (status !== "completed") {
@@ -1644,7 +1644,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(500).json({
           success: false,
           code: "PENDING_REQUEST_SAVE_FAILED",
-          error: "The Midjourney request was submitted but Lazora could not save its recovery record. Do not submit another request yet.",
+          error: "The Midjourney request was submitted but Dogmilk AI could not save its recovery record. Do not submit another request yet.",
           requestId,
           evolinkTaskId,
         });
@@ -1687,7 +1687,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(502).json({
             success: false,
             code: "FAL_INPUT_UPLOAD_FAILED",
-            error: `${message} No Lazora credits were deducted.`,
+            error: `${message} No Dogmilk AI credits were deducted.`,
             requestId,
           });
         }
@@ -1766,7 +1766,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(500).json({
           success: false,
           code: "PENDING_REQUEST_SAVE_FAILED",
-          error: "The Fal request was submitted but Lazora could not save its recovery record. Do not submit another request yet.",
+          error: "The Fal request was submitted but Dogmilk AI could not save its recovery record. Do not submit another request yet.",
           requestId,
           falRequestId: falJob.requestId,
         });

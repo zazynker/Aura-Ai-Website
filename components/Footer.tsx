@@ -8,7 +8,7 @@ export const Footer = () => {
         
         {/* Left: Copyright */}
         <p className="text-sm text-slate-400 dark:text-slate-500">
-          © {new Date().getFullYear()} Lazora. All rights reserved.
+          © {new Date().getFullYear()} Dogmilk AI. All rights reserved.
         </p>
 
         {/* Right: Links */}

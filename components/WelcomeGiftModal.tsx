@@ -3,7 +3,7 @@ import { Gift, Loader2 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { useStore } from '../context/StoreContext';
 import { fetchUserCredits } from '../utils/api';
-import { DODO_PRODUCTS, openDodoOverlayCheckout } from '../utils/dodoPayments';
+import { DODO_PRODUCTS, isDodoConfigured, openDodoOverlayCheckout } from '../utils/dodoPayments';
 import { initDodoCheckout } from '../utils/dodoOverlayCheckout';
 import confetti from 'canvas-confetti';
 
@@ -30,6 +30,7 @@ export const WelcomeGiftModal: React.FC<WelcomeGiftModalProps> = ({ isOpen, onCl
   const pollRunRef = useRef(0);
 
   useEffect(() => {
+    if (!isDodoConfigured()) return;
     initDodoCheckout('live');
     return () => { pollRunRef.current += 1; };
   }, []);
@@ -120,6 +121,8 @@ export const WelcomeGiftModal: React.FC<WelcomeGiftModalProps> = ({ isOpen, onCl
       addToast('error', error instanceof Error ? error.message : 'Unable to start payment.');
     }
   };
+
+  if (!isDodoConfigured()) return null;
 
   return (
     <Modal isOpen={isOpen} onClose={processing ? () => undefined : onClose} title="Welcome Gift">

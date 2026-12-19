@@ -384,7 +384,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         name: template.display_name || template.name,
         status: 'published',
         creatorId: template.creator_id,
-        creatorName: publicProfile.data?.username || 'Lazora creator',
+        creatorName: publicProfile.data?.username || 'Dogmilk AI creator',
         creatorAvatarUrl: publicProfile.data?.avatar_url || null,
         usageCount: Number(template.use_count || 0),
         description: template.description || '',

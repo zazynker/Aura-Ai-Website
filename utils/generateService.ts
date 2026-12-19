@@ -430,7 +430,7 @@ export async function generateImages(
     const failure = {
       success: false,
       error:
-        "The connection was interrupted and Lazora could not confirm the image result. The same request was checked repeatedly, so do not submit a duplicate immediately.",
+        "The connection was interrupted and Dogmilk AI could not confirm the image result. The same request was checked repeatedly, so do not submit a duplicate immediately.",
       requestId,
     };
     await safelyFailTemplateGeneration(templateContext, failure.error);

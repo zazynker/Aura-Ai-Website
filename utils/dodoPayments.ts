@@ -22,7 +22,7 @@ export const DODO_PRODUCTS = {
 
 // Keep cash checkout hidden until SQL migrations and both Edge Functions are
 // deployed. The server creates a fixed-price Dodo product automatically.
-export const isQuickUseSingleProductConfigured = import.meta.env.VITE_DODO_QUICK_USE_CASH_ENABLED === 'true';
+export const isQuickUseSingleProductConfigured = false;
 
 // Product details for display
 export const PRODUCT_DETAILS = {
@@ -56,6 +56,7 @@ interface CheckoutResponse {
  * Create a checkout session via Supabase Edge Function
  */
 export async function createCheckout(params: CreateCheckoutParams): Promise<CheckoutResponse> {
+  throw new Error('New purchases are temporarily unavailable while we change payment providers.');
   const { productId, customerEmail, customerId, successUrl, cancelUrl, metadata, country } = params;
 
   const { data: { session } } = await supabase.auth.getSession();
@@ -107,7 +108,7 @@ export async function redirectToCheckout(params: CreateCheckoutParams): Promise<
  * Check if payment system is configured (always true now since we use Supabase)
  */
 export function isDodoConfigured(): boolean {
-  return true;
+  return false;
 }
 /**
  * Open overlay checkout (弹窗支付，不离开页面)

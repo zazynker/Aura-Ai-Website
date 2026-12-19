@@ -4,10 +4,10 @@ import { ArrowLeft, Shield } from 'lucide-react';
 
 export const Privacy = () => {
   const navigate = useNavigate();
-  const lastUpdated = 'April 13, 2026';
-  const companyName = 'Lazora';
+  const lastUpdated = 'December 19, 2026';
+  const companyName = 'Dogmilk AI';
   const contactEmail = 'support@lazoraai.com';
-  const websiteUrl = 'www.lazoraai.com';
+  const websiteUrl = 'www.dogmilkai.com';
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 transition-colors duration-300 pt-24 pb-16 px-4">
@@ -41,9 +41,9 @@ export const Privacy = () => {
           <div className="glass-panel rounded-2xl p-6 border border-slate-200 dark:border-white/10">
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
               Welcome to {companyName} (<a href={`https://${websiteUrl}`} className="text-purple-600 dark:text-purple-400 hover:underline">{websiteUrl}</a>).
-              {' '}{companyName} is an AI-powered product photography generation service.
+              {' '}{companyName} provides AI video generation through guided templates, alongside image creation and editing tools.
               This Privacy Policy explains how we collect, use, store, and protect your personal information when you use our website and services.
-              By using {companyName}, you agree to the practices described in this policy. If you do not agree, please do not use our services.
+              Please read this policy to understand how your information is handled.
             </p>
           </div>
 
@@ -51,8 +51,8 @@ export const Privacy = () => {
           <Section title="1. Information We Collect">
             <SubSection title="1.1 Information You Provide">
               <ul>
-                <li><strong>Account Information:</strong> When you create an account, we collect your email address and password. If you sign in via Google, we receive your name, email address, and profile picture from Google.</li>
-                <li><strong>Uploaded Content:</strong> Images you upload for AI processing, text prompts and editing instructions you provide, and any other content you submit through our service.</li>
+                <li><strong>Account Information:</strong> When you create an account, we collect your email address and use our authentication provider to manage your password. If you sign in via Google, we receive the basic profile information you authorize Google to share.</li>
+                <li><strong>Uploaded Content:</strong> Images, video clips, audio, text prompts and editing instructions you provide, plus AI-generated results and template inputs.</li>
                 <li><strong>Communication Data:</strong> If you contact us via email at <a href={`mailto:${contactEmail}`} className="text-purple-600 dark:text-purple-400 hover:underline">{contactEmail}</a>, we retain the content of that communication.</li>
               </ul>
             </SubSection>
@@ -60,14 +60,12 @@ export const Privacy = () => {
               <ul>
                 <li><strong>Usage Data:</strong> Pages visited, features used, generation history, timestamps, and interaction patterns.</li>
                 <li><strong>Device &amp; Browser Data:</strong> Browser type, operating system, screen resolution, and language preferences.</li>
-                <li><strong>Local Storage:</strong> We use browser local storage to save your preferences (such as theme settings and browsing state). This data stays on your device and is not transmitted to our servers.</li>
+                <li><strong>Browser Storage:</strong> We use browser storage for preferences, authentication state, unfinished work and some generation history. Some of this information may be sent to our servers when you use the service.</li>
               </ul>
             </SubSection>
             <SubSection title="1.3 Payment Information">
               <p>
-                All payments are processed by our <strong>payment partner</strong>, which acts as our Merchant of Record.
-                This means our payment partner is the legal seller of our services and handles all payment processing, invoicing, and sales tax compliance.
-                We do <strong>not</strong> directly collect, store, or have access to your credit card numbers or bank account details.
+                New purchases are temporarily unavailable while we change payment providers. For earlier purchases, we keep order identifiers, amounts, credit and subscription records needed to provide support and reconcile payments. The provider that processed the transaction handles payment-card details; we do not store your full card number.
               </p>
             </SubSection>
           </Section>
@@ -76,10 +74,10 @@ export const Privacy = () => {
           <Section title="2. How We Use Your Information">
             <p>We use the information we collect to:</p>
             <ul>
-              <li>Provide, operate, and maintain our AI image generation service</li>
-              <li>Process your image generation requests and deliver results</li>
+              <li>Provide, operate, and maintain our AI video and image generation service</li>
+              <li>Process generation requests, run template steps and deliver results</li>
               <li>Manage your account, credits, and subscription</li>
-              <li>Process payments and refunds through our payment partner</li>
+              <li>Review earlier payments and refund requests with the provider that processed the transaction</li>
               <li>Communicate with you about your account, service updates, or support requests</li>
               <li>Improve our service, fix bugs, and develop new features</li>
               <li>Prevent misuse, fraud, and enforce our Terms of Service</li>
@@ -87,7 +85,7 @@ export const Privacy = () => {
             </ul>
             <p>
               We do <strong>not</strong> sell your personal information to third parties.
-              We do <strong>not</strong> use your content to train our own AI models. Our AI providers process data in real time and, to the best of our knowledge, do not retain it for model training purposes.
+              We do <strong>not</strong> use your content to train our own AI models. Third-party model providers process materials needed for generation under their own terms and retention practices.
             </p>
           </Section>
 
@@ -96,16 +94,16 @@ export const Privacy = () => {
             <p>We use the following third-party services to operate {companyName}:</p>
             <div className="space-y-3 mt-3">
               <div className="glass-panel rounded-xl p-4 border border-slate-200 dark:border-white/10">
-                <p><strong>Payment Partner</strong> — Payment processing, invoicing, and sales tax. Our payment partner acts as the Merchant of Record for all transactions.</p>
+                <p><strong>Past payment provider</strong> — Earlier transactions were processed by Dodo Payments. New checkout is currently unavailable; we will update this notice before accepting payments through another provider.</p>
               </div>
               <div className="glass-panel rounded-xl p-4 border border-slate-200 dark:border-white/10">
-                <p><strong>Supabase</strong> — Authentication and database services. Your account data and generation history are stored on Supabase servers in the European Union (EU). <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">Supabase Privacy Policy</a></p>
+                <p><strong>Supabase</strong> — Authentication, database and storage services. <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">Supabase Privacy Policy</a></p>
               </div>
               <div className="glass-panel rounded-xl p-4 border border-slate-200 dark:border-white/10">
                 <p><strong>Google OAuth</strong> — If you choose to sign in with Google, Google shares your basic profile information with us. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">Google Privacy Policy</a></p>
               </div>
               <div className="glass-panel rounded-xl p-4 border border-slate-200 dark:border-white/10">
-                <p><strong>AI Image Generation Provider</strong> — Your uploaded images and text prompts are sent to our AI processing provider to generate results. These images are processed in real-time. To the best of our knowledge, they are not retained by the provider for model training.</p>
+                <p><strong>AI processing providers</strong> — Prompts and uploaded image, video or audio materials needed for a generation are sent to the relevant third-party model provider. Provider location, retention and training practices may vary by model.</p>
               </div>
             </div>
           </Section>
@@ -113,9 +111,7 @@ export const Privacy = () => {
           {/* 4. Data Storage & Security */}
           <Section title="4. Data Storage &amp; Security">
             <p>
-              Your data is primarily stored on servers located in the <strong>European Union</strong> via Supabase.
-              We implement industry-standard security measures including encrypted data transmission (HTTPS/TLS),
-              secure authentication protocols, and access controls to protect your information.
+              We use hosted services, encrypted transport (HTTPS/TLS), authentication and access controls to protect your information. Storage and processing locations depend on the providers and models used for each request.
             </p>
             <p>
               While we strive to protect your data, no method of transmission or storage is 100% secure.
@@ -128,9 +124,9 @@ export const Privacy = () => {
             <p>We retain your data for as long as your account is active or as needed to provide you with our services. Specifically:</p>
             <ul>
               <li><strong>Account data:</strong> Retained until you delete your account.</li>
-              <li><strong>Generated images:</strong> Retained for as long as your account is active. Deleted upon account deletion.</li>
-              <li><strong>Uploaded images:</strong> Processed in real-time and not intentionally stored permanently by us after processing is complete.</li>
-              <li><strong>Payment records:</strong> Retained by Paddle as required by applicable tax and financial regulations.</li>
+              <li><strong>Generation records and results:</strong> Stored to provide history, recovery and support. Some generated assets are hosted by third-party providers and may have separate expiry periods.</li>
+              <li><strong>Uploaded materials:</strong> May be stored while a template or generation runs, for job recovery and for your account history. Contact us to request deletion where available.</li>
+              <li><strong>Payment records:</strong> Retained by the provider that processed the transaction and by us as needed for accounting, support and legal obligations.</li>
             </ul>
           </Section>
 
@@ -148,7 +144,7 @@ export const Privacy = () => {
             <p>
               To exercise any of these rights, please contact us at{' '}
               <a href={`mailto:${contactEmail}`} className="text-purple-600 dark:text-purple-400 hover:underline">{contactEmail}</a>.
-              We will respond to your request within 30 days, in accordance with applicable laws.
+              We will review and respond to your request in accordance with applicable law.
             </p>
           </Section>
 
@@ -174,7 +170,7 @@ export const Privacy = () => {
           <Section title="8. Cookies &amp; Local Storage">
             <p>
               {companyName} uses browser local storage to save your user preferences (such as theme, browsing state, and session data).
-              We do not currently use tracking cookies for analytics purposes. However, certain third-party services (such as our payment partner) may use cookies as part of their functionality.
+              We use service analytics to understand site usage and diagnose errors. Authentication and payment providers may use cookies or similar storage to operate their services.
               You can clear your browser's local storage at any time through your browser settings.
             </p>
 
@@ -195,9 +191,7 @@ export const Privacy = () => {
           <Section title="10. International Data Transfers">
             <p>
               Your data may be transferred to and processed in countries outside your country of residence,
-              including within the European Union (where our primary database is hosted) and other jurisdictions
-              where our service providers operate. We ensure that such transfers are conducted in compliance
-              with applicable data protection laws and that appropriate safeguards are in place.
+              including jurisdictions where our hosting, authentication and AI service providers operate. Transfers are handled in accordance with applicable data protection requirements.
             </p>
           </Section>
 

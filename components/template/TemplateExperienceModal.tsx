@@ -42,7 +42,7 @@ const downloadGeneratedResult = async (
     const objectUrl = URL.createObjectURL(await response.blob());
     const anchor = document.createElement('a');
     anchor.href = objectUrl;
-    anchor.download = `lazora-template-result.${extension}`;
+    anchor.download = `dogmilk-ai-template-result.${extension}`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -783,7 +783,7 @@ const AdminQuickUseDemo = ({
       urls.forEach((url, index) => {
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = files[index]?.name || `lazora-template-result-${index + 1}`;
+        anchor.download = files[index]?.name || `dogmilk-ai-template-result-${index + 1}`;
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();

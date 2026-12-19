@@ -637,9 +637,9 @@ console.log('stats prop:', stats);
                 </ul>
               ) : (
                 <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1 pl-6 list-disc">
-                  <li>Full refund strictly within 14 days of purchase</li>
-                  <li>Ineligible if any credits from the order have been used</li>
-                  <li>Standard processing time varies from 5-10 business days</li>
+                  <li>We review each refund request against the purchase, usage and applicable consumer law</li>
+                  <li>Contact support if a generation failed or credits were charged incorrectly</li>
+                  <li>Refund timing depends on the provider that processed your payment</li>
                 </ul>
               )}
             </div>
@@ -671,7 +671,7 @@ console.log('stats prop:', stats);
           </div>
           <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Refund Request Submitted</h3>
           <p className="text-slate-500 dark:text-slate-400 mb-4 px-4 text-sm">
-            Your refund request has been received and will be processed within 3-5 business days. 
+            Your refund request has been received for review. We will contact you about the available remedy and timing.
             <br className="mt-2" />
             If you don't receive a response, please contact us at: <a href="mailto:support@lazoraai.com" className="text-purple-600 dark:text-purple-400 hover:underline">support@lazoraai.com</a>
           </p>

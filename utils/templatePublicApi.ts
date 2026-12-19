@@ -98,7 +98,7 @@ export async function fetchPublishedTemplates(
   const rows = (data || []) as unknown as Array<Omit<PublicTemplateRow, 'author_name' | 'has_quick_use'>>;
   const mappedRows = rows.map((row) => ({
     ...row,
-    author_name: row.creator_id ? 'Lazora creator' : 'Lazora',
+    author_name: row.creator_id ? 'Dogmilk AI creator' : 'Dogmilk AI',
     has_quick_use: false,
   })) as PublicTemplateRow[];
   return enrichQuickUseAvailability(mappedRows);

@@ -1418,7 +1418,7 @@ export const Modify = () => {
       // Create temporary link and trigger download
       const link = document.createElement('a');
       link.href = url;
-      link.download = `lazora-${Date.now()}.png`;
+      link.download = `dogmilk-ai-${Date.now()}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

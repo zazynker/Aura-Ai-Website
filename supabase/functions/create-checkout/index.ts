@@ -5,7 +5,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const PRODUCTION_DOMAINS = new Set(["lazoraai.com", "www.lazoraai.com"]);
+const PRODUCTION_DOMAINS = new Set(["lazoraai.com", "www.lazoraai.com", "dogmilkai.com", "www.dogmilkai.com"]);
 
 type ProductConfig = {
   kind: "subscription" | "credit_pack" | "welcome_gift" | "template_single_generation";
@@ -73,7 +73,7 @@ async function getOrCreateTemplateProduct(
     },
     body: JSON.stringify({
       name: quote.templateName,
-      description: "Credits for one generation of the selected Lazora template.",
+      description: "Credits for one generation of the selected Dogmilk AI template.",
       tax_category: "saas",
       price: {
         type: "one_time_price", currency: "USD", price: quote.priceCents,
@@ -133,7 +133,7 @@ async function quoteTemplateCashPurchase(
   if (!Number.isSafeInteger(requestedCredits) || requestedCredits < 1 || requestedCredits > 20000) {
     throw new Error("Invalid template credit quote");
   }
-  const templateName = String(version.display_name || version.name || "Lazora template generation").trim().slice(0, 100);
+  const templateName = String(version.display_name || version.name || "Dogmilk AI template generation").trim().slice(0, 100);
   if (templateId === "3af71db4-5e28-4ec3-91bc-8e6072cf7654") {
     const path = String(metadata.sourceVideoPath || "");
     if (!new RegExp(`^${userId}/quick-use-inputs/cash-quote/[0-9a-f-]+\\.(mp4|mov)$`, "i").test(path)) {
@@ -226,11 +226,11 @@ function isProduction(origin: string | null): boolean {
 }
 
 function safeReturnUrl(candidate: unknown, origin: string | null): string {
-  const fallback = "https://lazoraai.com/#/pricing";
+  const fallback = "https://dogmilkai.com/#/pricing";
   if (typeof candidate !== "string") return fallback;
   try {
     const url = new URL(candidate);
-    const allowed = new Set(["lazoraai.com", "www.lazoraai.com"]);
+    const allowed = PRODUCTION_DOMAINS;
     if (origin) {
       try { allowed.add(new URL(origin).hostname); } catch { /* ignore */ }
     }

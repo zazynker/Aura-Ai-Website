@@ -18,7 +18,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   onClose,
   destination,
   title = 'Create your free account to continue',
-  description = 'Browse every Lazora tool for free. Sign up only when you are ready to create.',
+  description = 'Browse every Dogmilk AI tool for free. Sign up only when you are ready to create.',
   entryContext = 'feature-gate',
 }) => {
   const navigate = useNavigate();
