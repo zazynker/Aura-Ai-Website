@@ -17,8 +17,9 @@ import type {
 import { DialogueEditor } from './DialogueEditor';
 import { QuickUseNumberControl } from './QuickUseNumberControl';
 import { estimateQuickUseCreditsDetailed } from '../../utils/quickUseCredits';
-import { estimateSeedanceCredits, suggestTemplateCashPriceCents } from '../../utils/seedancePricing';
-import { GENERIC_VIDEO_DURATION_CANDIDATE, GENERIC_VIDEO_IMAGE_CANDIDATES, GENERIC_VIDEO_PROMPT_CANDIDATE, GENERIC_VIDEO_SOURCE_CANDIDATE, GENERIC_VIDEO_TEMPLATE_ID, genericVideoCashPriceCents } from '../../utils/genericVideoTemplate';
+import { suggestTemplateCashPriceCents } from '../../utils/seedancePricing';
+import { GENERIC_VIDEO_DURATION_CANDIDATE, GENERIC_VIDEO_IMAGE_CANDIDATES, GENERIC_VIDEO_PROMPT_CANDIDATE, GENERIC_VIDEO_SOURCE_CANDIDATE, GENERIC_VIDEO_TEMPLATE_ID } from '../../utils/genericVideoTemplate';
+import { quoteGenericVideo } from '../../utils/singleGenerationQuote';
 import { readVideoDuration } from '../../utils/videoDuration';
 
 export type QuickUseInputValue = JsonPrimitive | File | null;
@@ -144,8 +145,10 @@ export const TemplateExperienceModal = ({
     }),
     [definition, detail?.quickUseCreditSteps, detail?.quickUseStepReuseEnabled, values],
   );
-  const estimatedCredits = isGenericVideo && sourceVideoSeconds !== null
-    ? estimateSeedanceCredits(Math.ceil(sourceVideoSeconds), sourceVideoSeconds)
+  const genericVideoQuote = isGenericVideo && sourceVideoSeconds !== null
+    ? quoteGenericVideo(sourceVideoSeconds) : null;
+  const estimatedCredits = genericVideoQuote
+    ? genericVideoQuote.credits
     : creditEstimate.total;
   const fixedSeedanceStep = detail?.quickUseCreditSteps.length === 1
     && detail.quickUseCreditSteps[0].capability === 'video.seedance_reference'
@@ -159,8 +162,8 @@ export const TemplateExperienceModal = ({
     && fixedSeedanceStep?.seedanceLegacyPrice === true && !hasVariableSeedanceInputs;
   const configuredCashPriceCents = fixedSeedanceStep && !hasVariableSeedanceInputs
     ? (isLegacyDancingCats ? 199 : Number(fixedSeedanceStep.parameters.cashPriceCents)) : 0;
-  const cashPriceCents = isGenericVideo && sourceVideoSeconds !== null
-    ? genericVideoCashPriceCents(sourceVideoSeconds)
+  const cashPriceCents = genericVideoQuote
+    ? genericVideoQuote.priceCents
     : Number.isSafeInteger(configuredCashPriceCents) && configuredCashPriceCents >= 199
     ? configuredCashPriceCents : suggestTemplateCashPriceCents(estimatedCredits);
   const hasCashPrice = (!isGenericVideo || sourceVideoSeconds !== null)

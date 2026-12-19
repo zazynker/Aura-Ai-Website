@@ -1,5 +1,6 @@
 /** Server-only contract. Checkout and generation code must not depend on a vendor SDK. */
 export interface BillingProvider {
+  createGenerationProduct(input: { name: string; sku: string; priceCents: number; credits: number }): Promise<string>;
   createCustomer(input: { email: string; name?: string; externalId: string }): Promise<string>;
   createGenerationWallet(customerId: string): Promise<string>;
   balance(walletId: string): Promise<number>;

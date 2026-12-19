@@ -44,6 +44,29 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
   }
 
   return {
+    async createGenerationProduct({ name, sku, priceCents, credits }) {
+      if (!/^[a-z0-9-]{5,80}$/.test(sku) || !name.trim() || name.length > 100
+        || !Number.isSafeInteger(priceCents) || priceCents < 199 || priceCents > 100000) {
+        throw new BillingProviderError('INVALID_PRODUCT');
+      }
+      const result = await request('/v1/products', 'POST', {
+        name: name.trim(),
+        description: `Dogmilk AI one-time generation credits (${sku}). No subscription.`,
+        price: priceCents,
+        currency: 'USD',
+        billing_type: 'onetime',
+        features: [{
+          type: 'customerCredits',
+          description: `${positiveInteger(credits)} AI generation credits for ${sku}`,
+          customer_credits: {
+            amount: positiveInteger(credits),
+            unit_label: 'credits',
+            requires_moderation: true,
+          },
+        }],
+      });
+      return checkedId(result.id, 'prod_');
+    },
     async createCustomer({ email, name, externalId }) {
       const result = await request('/v1/customers', 'POST', { email, ...(name ? { name } : {}), external_id: externalId });
       return checkedId(result.id, 'cust_');
