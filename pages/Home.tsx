@@ -1031,8 +1031,8 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
                   className="group flex aspect-[3/4] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-purple-300 bg-purple-50/70 px-5 text-center transition hover:-translate-y-1 hover:border-purple-500 hover:shadow-xl dark:border-purple-500/40 dark:bg-purple-500/10"
                 >
                   <span className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-purple-600 text-white transition group-hover:scale-110"><Plus className="h-8 w-8" /></span>
-                  <span className="text-base font-semibold text-slate-900 dark:text-white">Edit your video</span>
-                  <span className="mt-2 text-xs text-slate-500 dark:text-slate-400">Upload a 4–15s video · up to 3 reference images</span>
+                  <span className="text-base font-semibold text-slate-900 dark:text-white">Swap your pet in any video.</span>
+                  <span className="mt-2 text-xs text-slate-500 dark:text-slate-400">4-15s</span>
                 </button>
               )}
               {column.map((t) => (

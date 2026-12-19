@@ -110,6 +110,7 @@ export const TemplateExperienceModal = ({
 }: TemplateExperienceModalProps) => {
   const [values, setValues] = useState<QuickUseInputValues>({});
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [durationToast, setDurationToast] = useState<{ id: number; fading: boolean } | null>(null);
   const [sourceVideoSeconds, setSourceVideoSeconds] = useState<number | null>(null);
   const [adminDemoOpen, setAdminDemoOpen] = useState(false);
   const [adminDemoAssetType, setAdminDemoAssetType] = useState<AdminDemoAssetType>('image');
@@ -190,6 +191,18 @@ export const TemplateExperienceModal = ({
     setSourceVideoSeconds(null);
     setValidationError(null);
   }, [definition, initialValues]);
+
+  useEffect(() => {
+    if (!durationToast) return;
+    const toastId = durationToast.id;
+    const fadeTimer = window.setTimeout(() => setDurationToast((current) => current?.id === toastId ? { ...current, fading: true } : current), 2200);
+    const removeTimer = window.setTimeout(() => setDurationToast((current) => current?.id === toastId ? null : current), 2900);
+    return () => { window.clearTimeout(fadeTimer); window.clearTimeout(removeTimer); };
+  }, [durationToast?.id]);
+
+  useEffect(() => {
+    if (!isOpen) setDurationToast(null);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isGenericVideo) return;
@@ -305,7 +318,11 @@ export const TemplateExperienceModal = ({
         }
         try {
           const seconds = await readVideoDuration(value);
-          if (seconds < 4 || seconds > 15) throw new Error('Original video must be 4–15 seconds.');
+          if (seconds < 4 || seconds > 15) {
+            setValidationError(null);
+            setDurationToast((current) => ({ id: (current?.id || 0) + 1, fading: false }));
+            return;
+          }
           setSourceVideoSeconds(seconds);
           setValues((current) => ({ ...current, [candidateId]: value, [GENERIC_VIDEO_DURATION_CANDIDATE]: Math.ceil(seconds) }));
           setValidationError(null);
@@ -617,6 +634,14 @@ export const TemplateExperienceModal = ({
         </div>
       )}
       </Modal>
+      {durationToast && isOpen && typeof document !== 'undefined' && createPortal(
+        <div className={`pointer-events-none fixed inset-0 z-[150] flex items-center justify-center p-4 transition-opacity duration-700 ${durationToast.fading ? 'opacity-0' : 'opacity-100'}`} role="alert" aria-live="assertive">
+          <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-white px-5 py-4 text-sm font-medium text-red-700 shadow-2xl dark:border-red-500/30 dark:bg-slate-900 dark:text-red-300">
+            <AlertCircle className="h-5 w-5 shrink-0" />Original video must be 4–15 seconds.
+          </div>
+        </div>,
+        document.body,
+      )}
       {showCancelConfirmation && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cancel-generation-title">
           <div className="w-full max-w-md rounded-2xl border border-white/30 bg-white p-6 shadow-2xl dark:border-white/10 dark:bg-slate-900">
