@@ -1005,6 +1005,15 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
 
       {/* Main Content Area - Increased Padding Top */}
       <div className="pt-44 px-4 md:px-8 pb-12">
+        <header className="max-w-[1600px] mx-auto mb-8">
+          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Dogmilk AI video templates
+          </h1>
+          <p className="mt-3 max-w-3xl text-sm md:text-base text-slate-600 dark:text-slate-300">
+            Create AI videos from your own images, video clips and ideas. Choose a guided template,
+            review its input requirements and estimated credit cost, then start a generation.
+          </p>
+        </header>
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="w-8 h-8 animate-spin text-purple-500" />

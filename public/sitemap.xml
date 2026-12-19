@@ -4,4 +4,8 @@
     <loc>https://www.dogmilkai.com/</loc>
     <priority>1.0</priority>
   </url>
+  <url>
+    <loc>https://www.dogmilkai.com/about</loc>
+    <priority>0.6</priority>
+  </url>
 </urlset>
