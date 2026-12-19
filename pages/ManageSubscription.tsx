@@ -673,7 +673,7 @@ console.log('stats prop:', stats);
           <p className="text-slate-500 dark:text-slate-400 mb-4 px-4 text-sm">
             Your refund request has been received for review. We will contact you about the available remedy and timing.
             <br className="mt-2" />
-            If you don't receive a response, please contact us at: <a href="mailto:support@lazoraai.com" className="text-purple-600 dark:text-purple-400 hover:underline">support@lazoraai.com</a>
+            If you don't receive a response, please contact us at: <a href="mailto:fangyifan0924@gmail.com" className="text-purple-600 dark:text-purple-400 hover:underline">fangyifan0924@gmail.com</a>
           </p>
           <Button variant="gradient" className="mt-4" onClick={() => setIsRefundSuccessOpen(false)}>
             Got It

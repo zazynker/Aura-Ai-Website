@@ -42,7 +42,7 @@ export const Footer = () => {
           </Link>
           <span className="text-slate-200 dark:text-slate-700">·</span>
           <a 
-            href="mailto:support@lazoraai.com" 
+            href="mailto:fangyifan0924@gmail.com"
             className="hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             Contact

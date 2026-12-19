@@ -6,7 +6,7 @@ export const Privacy = () => {
   const navigate = useNavigate();
   const lastUpdated = 'December 19, 2026';
   const companyName = 'Dogmilk AI';
-  const contactEmail = 'support@lazoraai.com';
+  const contactEmail = 'fangyifan0924@gmail.com';
   const websiteUrl = 'www.dogmilkai.com';
 
   return (
