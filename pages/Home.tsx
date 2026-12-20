@@ -588,10 +588,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     mode: 'view' | 'use',
     initialValues: QuickUseInputValues | null = null,
   ) => {
-    if (CREEM_REVIEW_ONLY_VIDEO_EDIT && mode === 'use' && template.id !== GENERIC_VIDEO_TEMPLATE_ID) {
-      addToast('info', 'This template is temporarily view-only while its billing is updated. No credits will be charged.');
-      return;
-    }
     if (isQuickUseRunBusy()) {
       addToast('info', 'Your current Template generation is still running.');
       return;
@@ -691,10 +687,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
 
   const switchExperienceToUse = () => {
     if (!selectedTemplateForModal) return;
-    if (CREEM_REVIEW_ONLY_VIDEO_EDIT && selectedTemplateForModal.id !== GENERIC_VIDEO_TEMPLATE_ID) {
-      setExperienceError('This template is temporarily view-only while its billing is updated.');
-      return;
-    }
     if (!canUseProTemplate(selectedTemplateForModal)) {
       closeTemplateExperience();
       setModalType('upgrade');
@@ -1187,11 +1179,11 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             detail={experienceDetail}
             loading={experienceLoading}
             error={experienceError}
-            generationAvailable
+            generationAvailable={!CREEM_REVIEW_ONLY_VIDEO_EDIT || selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID}
             isAdmin={Boolean(user?.isAdmin)}
             initialValues={restoredQuickUseValues}
             showCreditEstimate={Boolean(user)}
-            availableCredits={selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID ? (creemCredits ?? 0) : user?.credits}
+            availableCredits={selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID ? (creemCredits ?? 0) : CREEM_REVIEW_ONLY_VIDEO_EDIT ? undefined : user?.credits}
             execution={executionProgress}
             onClose={closeTemplateExperience}
             onUse={switchExperienceToUse}

@@ -378,7 +378,7 @@ export const TemplateExperienceModal = ({
           <div className="space-y-2">
             {!generationAvailable && !isAdminDemoArmed && (
               <p className="text-center text-xs text-slate-500">
-                Automatic execution will be enabled in the executor integration step.
+                You can preview and prepare this template. Generation is temporarily unavailable.
               </p>
             )}
             {creditEstimate.reusedStepIds.length > 0 && (

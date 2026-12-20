@@ -68,7 +68,7 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
       });
       return checkedId(result.id, 'prod_');
     },
-    async getGenerationProduct(productId) {
+    async getGenerationProduct(productId, billingType = 'onetime') {
       checkedId(productId, 'prod_');
       const result = await request(`/v1/products?product_id=${encodeURIComponent(productId)}`);
       const features = Array.isArray(result.features) ? result.features : [];
@@ -80,7 +80,9 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
         ? delivery as Record<string, unknown> : null;
       const credits = Number(details?.amount);
       const priceCents = Number(result.price);
-      if (result.id !== productId || result.status !== 'active' || result.billing_type !== 'onetime'
+      if (result.id !== productId || result.status !== 'active'
+        || result.billing_type !== (billingType === 'monthly' ? 'recurring' : 'onetime')
+        || (billingType === 'monthly' && result.billing_period !== 'every-month')
         || result.currency !== 'USD' || generationCredits.length !== 1
         || details?.requires_moderation !== true || !Number.isSafeInteger(credits) || credits <= 0
         || !Number.isSafeInteger(priceCents) || priceCents < 199) {
