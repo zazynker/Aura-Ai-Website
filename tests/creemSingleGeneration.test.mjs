@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { createCreemBillingProvider } from '../api/_shared/creemBilling.ts';
 import { quoteGenericVideo } from '../utils/singleGenerationQuote.ts';
+
+test('shared quote imports resolve in deployed Node functions', () => {
+  const source = readFileSync(new URL('../utils/singleGenerationQuote.ts', import.meta.url), 'utf8');
+  assert.match(source, /from '\.\/genericVideoTemplate\.js'/);
+  assert.match(source, /from '\.\/seedancePricing\.js'/);
+});
 
 test('video duration resolves to fixed, non-user-editable product amounts', () => {
   assert.deepEqual([5, 10, 15].map((seconds) => {

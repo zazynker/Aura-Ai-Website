@@ -1,5 +1,5 @@
-import { genericVideoCashPriceCents } from './genericVideoTemplate.ts';
-import { estimateSeedanceCredits } from './seedancePricing.ts';
+import { genericVideoCashPriceCents } from './genericVideoTemplate.js';
+import { estimateSeedanceCredits } from './seedancePricing.js';
 
 /** Fixed one-time products for the 480p video-edit template.
  * Both checkout and generation must use this quote; never trust client totals.
