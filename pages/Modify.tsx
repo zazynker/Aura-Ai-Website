@@ -2950,7 +2950,7 @@ export const Modify = () => {
                                 <p className="text-[10px] text-slate-400">
                                     {user?.plan === 'Pro' || user?.plan === 'Enterprise' 
                                         ? 'Max: 4096×4096 (4K)' 
-                                        : 'Max: 2048×2048 (2K) · Upgrade to Pro for 4K'}
+                                        : 'Max: 2048×2048 (2K) · New Pro subscriptions are paused'}
                                 </p>
                             </div>
 
@@ -3194,7 +3194,7 @@ export const Modify = () => {
                                             key={templateId}
                                             onClick={() => {
                                                 if (isLocked) {
-                                                    addToast('error', 'Pro templates require a Pro subscription');
+                                                    addToast('error', 'This Pro template is unavailable for new purchases right now');
                                                     return;
                                                 }
                                                 setCurrentImage(template.imageUrl);

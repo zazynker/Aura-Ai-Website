@@ -394,8 +394,8 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       email: supaUser.email || '',
       name: publicProfile?.username || supaUser.user_metadata?.name || supaUser.email?.split('@')[0] || 'User',
       plan: plan,
-      credits: creditsData?.credits ?? 120,
-      maxCredits: creditsData?.maxCredits ?? 120,
+      credits: creditsData?.credits ?? 0,
+      maxCredits: creditsData?.maxCredits ?? 0,
       avatar: publicProfile?.avatarUrl || supaUser.user_metadata?.avatar_url ||
         `https://api.dicebear.com/7.x/avataaars/svg?seed=${supaUser.email}`,
       avatarUrl: publicProfile?.avatarUrl || supaUser.user_metadata?.avatar_url || undefined,

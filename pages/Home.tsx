@@ -1077,11 +1077,11 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
                 <Crown className="w-8 h-8 text-yellow-400" />
              </div>
              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Unlock Pro Templates</h3>
-             <p className="text-slate-600 dark:text-slate-400 text-sm mb-6">This template is exclusively available on the Pro plan. Upgrade now to access this and 500+ other premium styles.</p>
+             <p className="text-slate-600 dark:text-slate-400 text-sm mb-6">This Pro template is not available for a new purchase while subscriptions are paused.</p>
 
              <div className="flex w-full gap-3">
                  <Button variant="secondary" className="flex-1" onClick={() => setModalType(null)}>Cancel</Button>
-                 <Button variant="gradient" className="flex-1" onClick={() => navigate('/pricing')}>Upgrade to Pro</Button>
+                 <Button variant="gradient" className="flex-1" onClick={() => navigate('/pricing')}>View plans</Button>
              </div>
          </div>
       </Modal>

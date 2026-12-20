@@ -308,12 +308,10 @@ export const Login = ({ isSignup = false }: { isSignup?: boolean }) => {
 
             <div className="mb-6 rounded-2xl border border-purple-200 bg-purple-50 px-4 py-3 text-center dark:border-purple-800/50 dark:bg-purple-950/30">
               <p className="font-semibold text-purple-900 dark:text-purple-100">
-                {isSignup
-                  ? 'Sign up and get 120 free credits'
-                  : 'Get 120 free credits when you sign up'}
+                Browse templates for free
               </p>
               <p className="mt-1 text-xs text-purple-700 dark:text-purple-300">
-                No credit card required.
+                No credit card required to create an account.
               </p>
             </div>
 
@@ -398,7 +396,7 @@ export const Login = ({ isSignup = false }: { isSignup?: boolean }) => {
                   className="w-full py-3"
                   isLoading={loading}
                 >
-                    {isSignup ? 'Sign up — Get 120 Credits' : 'Log In'} <ArrowRight className="w-4 h-4 ml-2" />
+                    {isSignup ? 'Create Account' : 'Log In'} <ArrowRight className="w-4 h-4 ml-2" />
                 </Button>
             </form>
 

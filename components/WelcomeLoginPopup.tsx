@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Gift, X } from 'lucide-react';
+import { Sparkles, X } from 'lucide-react';
 import { supabase } from '../utils/supabase';
 
 interface WelcomeLoginPopupProps {
@@ -96,11 +96,11 @@ export const WelcomeLoginPopup: React.FC<WelcomeLoginPopupProps> = ({ isOpen, on
           <div className="relative mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-white/40 bg-gradient-to-br from-pink-400 to-purple-400 shadow-lg shadow-pink-500/30">
             <div className="absolute -right-5 -top-3 text-lg text-white/90 drop-shadow-[0_0_8px_rgba(255,255,255,0.8)]">✦</div>
             <div className="absolute -left-5 bottom-1 text-sm text-white/80 drop-shadow-[0_0_8px_rgba(255,255,255,0.8)]">✦</div>
-            <Gift className="h-8 w-8 text-white" />
+            <Sparkles className="h-8 w-8 text-white" />
           </div>
 
           <h3 id="welcome-login-title" className="relative z-10 mb-1 text-xl font-bold text-slate-900">
-            Log in to get
+            Log in to explore
           </h3>
 
           <div className="relative mb-6 mt-2">
@@ -109,7 +109,7 @@ export const WelcomeLoginPopup: React.FC<WelcomeLoginPopupProps> = ({ isOpen, on
               className="relative z-10 text-[130px] font-black leading-none tracking-tighter text-white"
               style={{ textShadow: '0 10px 20px rgba(0,0,0,0.15), 0 0 30px rgba(255,255,255,0.4)' }}
             >
-              120
+              AI
             </div>
             <div className="absolute -bottom-1 left-1/2 z-20 h-px w-4/5 -translate-x-1/2 bg-gradient-to-r from-transparent via-white to-transparent opacity-90">
               <div className="absolute left-1/2 top-1/2 h-0.5 w-1/3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_12px_4px_rgba(255,255,255,1)]" />
@@ -118,7 +118,7 @@ export const WelcomeLoginPopup: React.FC<WelcomeLoginPopupProps> = ({ isOpen, on
 
           <div className="relative z-10 flex items-center justify-center gap-2 text-xs font-bold tracking-[0.2em] text-white drop-shadow-sm">
             <span>✦</span>
-            FREE CREDITS
+            VIDEO TEMPLATES
             <span>✦</span>
           </div>
         </div>
@@ -143,7 +143,7 @@ export const WelcomeLoginPopup: React.FC<WelcomeLoginPopupProps> = ({ isOpen, on
             <h4 className="text-lg font-bold text-slate-900">Create images &amp; videos</h4>
           </div>
 
-          <p className="mb-6 text-sm text-slate-500">Exclusive to new users</p>
+          <p className="mb-6 text-sm text-slate-500">Preview templates before generating</p>
 
           <button
             type="button"

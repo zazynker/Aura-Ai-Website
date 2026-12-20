@@ -748,8 +748,8 @@ export async function fetchUserCredits(): Promise<{
       .single();
 
     if (error) {
-      // New-user provisioning must be server-controlled. The RPC assigns the fixed
-      // welcome balance and prevents callers from choosing credits, plan, or admin flags.
+      // New-user provisioning must be server-controlled. The RPC, not the
+      // browser, assigns credits, plan and admin flags.
       if (error.code === 'PGRST116') {
         console.log('User not found in users table, provisioning securely...');
         const { data: ensured, error: ensureError } = await supabase.rpc(

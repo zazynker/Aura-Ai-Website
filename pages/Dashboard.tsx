@@ -549,18 +549,11 @@ useEffect(() => {
                       <div className="p-2.5 bg-blue-100 dark:bg-blue-500/10 rounded-xl border border-blue-200 dark:border-blue-500/20">
                         <Zap className="w-6 h-6 text-blue-600 dark:text-blue-400" />
                       </div>
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/50 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/5">
-                        {Math.round((user.credits / user.maxCredits) * 100)}% Left
-                      </span>
                     </div>
                     <div>
                       <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Credits Remaining</p>
                       <div className="flex items-baseline gap-2">
                          <h3 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{user.credits}</h3>
-                         <span className="text-sm text-slate-500 dark:text-slate-500 font-medium">/ {user.maxCredits}</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full mt-4 overflow-hidden border border-slate-300 dark:border-white/5">
-                         <div className="h-full bg-gradient-to-r from-blue-500 to-cyan-500 rounded-full" style={{ width: `${(user.credits / user.maxCredits) * 100}%` }} />
                       </div>
                     </div>
                   </div>
