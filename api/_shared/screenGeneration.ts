@@ -1,5 +1,5 @@
-import { createCreemComplianceProvider } from './creemCompliance';
-import { ModerationRejectedError, ModerationUnavailableError, requireApprovedPrompt, type ModerationResult } from './generationCompliance';
+import { createCreemComplianceProvider } from './creemCompliance.js';
+import { ModerationRejectedError, ModerationUnavailableError, requireApprovedPrompt, type ModerationResult } from './generationCompliance.js';
 
 /** Every generation path must fail closed when production moderation is unavailable. */
 export async function screenGenerationIfConfigured(prompt: string, externalId: string): Promise<ModerationResult> {

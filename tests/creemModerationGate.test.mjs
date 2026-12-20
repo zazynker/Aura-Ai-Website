@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { screenGenerationIfConfigured } from '../api/_shared/screenGeneration.ts';
+
+test('moderation imports resolve in deployed Node functions', () => {
+  const gate = readFileSync(new URL('../api/_shared/screenGeneration.ts', import.meta.url), 'utf8');
+  const provider = readFileSync(new URL('../api/_shared/creemCompliance.ts', import.meta.url), 'utf8');
+  assert.match(gate, /from '\.\/creemCompliance\.js'/);
+  assert.match(gate, /from '\.\/generationCompliance\.js'/);
+  assert.match(provider, /from '\.\/generationCompliance\.js'/);
+});
 
 test('generation fails closed without a live Creem key', async () => {
   const prior = process.env.CREEM_API_KEY;

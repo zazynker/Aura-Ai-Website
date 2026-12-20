@@ -2,7 +2,7 @@ import {
   ModerationUnavailableError,
   type GenerationComplianceProvider,
   type ModerationResult,
-} from './generationCompliance';
+} from './generationCompliance.js';
 
 /** Server-only Creem implementation. Never import this into browser code. */
 export function createCreemComplianceProvider(apiKey: string | undefined): GenerationComplianceProvider {
