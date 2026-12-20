@@ -67,6 +67,26 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
       });
       return checkedId(result.id, 'prod_');
     },
+    async getGenerationProduct(productId) {
+      checkedId(productId, 'prod_');
+      const result = await request(`/v1/products?product_id=${encodeURIComponent(productId)}`);
+      const features = Array.isArray(result.features) ? result.features : [];
+      const generationCredits = features.filter((feature): feature is Record<string, unknown> =>
+        Boolean(feature && typeof feature === 'object' && !Array.isArray(feature)
+          && (feature as Record<string, unknown>).type === 'customerCredits'));
+      const delivery = generationCredits[0]?.customer_credits;
+      const details = delivery && typeof delivery === 'object' && !Array.isArray(delivery)
+        ? delivery as Record<string, unknown> : null;
+      const credits = Number(details?.amount);
+      const priceCents = Number(result.price);
+      if (result.id !== productId || result.status !== 'active' || result.billing_type !== 'onetime'
+        || result.currency !== 'USD' || generationCredits.length !== 1
+        || details?.requires_moderation !== true || !Number.isSafeInteger(credits) || credits <= 0
+        || !Number.isSafeInteger(priceCents) || priceCents < 199) {
+        throw new BillingProviderError('PRODUCT_MISMATCH');
+      }
+      return { id: productId, priceCents, credits };
+    },
     async createCustomer({ email, name, externalId }) {
       const result = await request('/v1/customers', 'POST', { email, ...(name ? { name } : {}), external_id: externalId });
       return checkedId(result.id, 'cust_');
@@ -85,18 +105,20 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
       if (!Number.isSafeInteger(balance) || balance < 0) throw new BillingProviderError('INVALID_RESPONSE');
       return balance;
     },
-    async createCheckout({ productId, customerId, successUrl, referenceId }) {
+    async createCheckout({ productId, customerId, successUrl, requestId, referenceId }) {
       checkedId(productId, 'prod_');
       checkedId(customerId, 'cust_');
+      if (!/^[a-zA-Z0-9:_-]{8,128}$/.test(requestId)) throw new BillingProviderError('INVALID_REQUEST_ID');
       const result = await request('/v1/checkouts', 'POST', {
         product_id: productId, customer: { id: customerId }, success_url: successUrl,
+        request_id: requestId, units: 1,
         metadata: { referenceId },
       });
       const url = result.checkout_url;
       if (typeof url !== 'string') throw new BillingProviderError('INVALID_RESPONSE');
       const parsed = new URL(url);
       if (parsed.protocol !== 'https:') throw new BillingProviderError('INVALID_RESPONSE');
-      return url;
+      return { id: checkedId(result.id, 'ch_'), url };
     },
     async debit({ walletId, amount, reference, idempotencyKey, moderationId }) {
       checkedId(walletId, 'cca_');

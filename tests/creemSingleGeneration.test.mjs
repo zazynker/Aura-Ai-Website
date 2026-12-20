@@ -46,3 +46,54 @@ test('Creem one-time product grants moderated, positive generation credits', asy
     globalThis.fetch = originalFetch;
   }
 });
+
+test('checkout fixes units and request ID so retries cannot create another purchase intent', async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, init) => {
+    request = { url, init };
+    return Response.json({ id: 'ch_test123', checkout_url: 'https://checkout.creem.io/test123' });
+  };
+  try {
+    const provider = createCreemBillingProvider('creem_test_example');
+    const result = await provider.createCheckout({
+      productId: 'prod_test123',
+      customerId: 'cust_test123',
+      successUrl: 'https://www.dogmilkai.com/#/checkout-return',
+      requestId: 'single-run-test-123',
+      referenceId: 'user-run-123',
+    });
+    assert.equal(result.id, 'ch_test123');
+    assert.equal(result.url, 'https://checkout.creem.io/test123');
+    assert.equal(request.url, 'https://test-api.creem.io/v1/checkouts');
+    const body = JSON.parse(request.init.body);
+    assert.equal(body.request_id, 'single-run-test-123');
+    assert.equal(body.units, 1);
+    assert.equal(body.product_id, 'prod_test123');
+    assert.equal(body.customer.id, 'cust_test123');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('checkout catalog rejects products with missing or unmoderated credits', async () => {
+  const originalFetch = globalThis.fetch;
+  const product = {
+    id: 'prod_test123', status: 'active', billing_type: 'onetime',
+    currency: 'USD', price: 199,
+    features: [{ type: 'customerCredits', customer_credits: {
+      amount: '112', unit_label: 'credits', requires_moderation: true,
+    } }],
+  };
+  globalThis.fetch = async () => Response.json(product);
+  try {
+    const provider = createCreemBillingProvider('creem_test_example');
+    assert.deepEqual(await provider.getGenerationProduct('prod_test123'), {
+      id: 'prod_test123', priceCents: 199, credits: 112,
+    });
+    product.features[0].customer_credits.requires_moderation = false;
+    await assert.rejects(() => provider.getGenerationProduct('prod_test123'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
