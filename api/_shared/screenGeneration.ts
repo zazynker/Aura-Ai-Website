@@ -1,10 +1,10 @@
 import { createCreemComplianceProvider } from './creemCompliance';
-import { ModerationRejectedError, requireApprovedPrompt, type ModerationResult } from './generationCompliance';
+import { ModerationRejectedError, ModerationUnavailableError, requireApprovedPrompt, type ModerationResult } from './generationCompliance';
 
-/** Review-only preview gate. A moderation result alone does not authorize paid checkout. */
-export async function screenGenerationIfConfigured(prompt: string, externalId: string): Promise<ModerationResult | null> {
+/** Every generation path must fail closed when production moderation is unavailable. */
+export async function screenGenerationIfConfigured(prompt: string, externalId: string): Promise<ModerationResult> {
   const key = process.env.CREEM_API_KEY;
-  if (!key) return null;
+  if (!key || key.startsWith('creem_test_')) throw new ModerationUnavailableError();
   return requireApprovedPrompt(createCreemComplianceProvider(key), { prompt, externalId });
 }
 

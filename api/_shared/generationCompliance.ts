@@ -11,8 +11,6 @@ export interface ModerationResult {
 
 export interface GenerationComplianceProvider {
   screen(input: { prompt: string; externalId: string }): Promise<ModerationResult>;
-  // Credit debit/reversal will be added with the checkout migration. A screened
-  // prompt alone is not sufficient to enable Creem-paid generation.
 }
 
 export class ModerationUnavailableError extends Error {

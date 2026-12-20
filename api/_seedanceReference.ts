@@ -97,7 +97,7 @@ export async function prepareSeedanceTemplateRequest(
   referenceInputs: Record<string, unknown> | undefined,
   storageUrl: string,
   requestedDuration?: number,
-): Promise<{ payload: SeedancePayload; credits: number }> {
+): Promise<{ payload: SeedancePayload; credits: number; templateId: string }> {
   if (!runId || !stepId || capability !== 'video.seedance_reference') throw new Error('Seedance is available only through a published template.');
   const { data: run, error: runError } = await supabase.from('template_runs')
     .select('template_id,template_version_id,user_id')
@@ -220,7 +220,7 @@ export async function prepareSeedanceTemplateRequest(
   const quality = step.parameters.quality ?? '480p';
   const aspectRatio = step.parameters.aspectRatio ?? 'adaptive';
   if (!Number.isInteger(duration) || duration < 4 || duration > 15) throw new Error('Invalid Seedance output duration.');
-  if (run.template_id === GENERIC_VIDEO_TEMPLATE_ID && (duration !== Math.ceil(genericSourceSeconds) || quality !== '480p')) {
+  if (run.template_id === GENERIC_VIDEO_TEMPLATE_ID && (duration !== Math.max(5, Math.ceil(genericSourceSeconds)) || quality !== '480p')) {
     throw new Error('Output duration must match the uploaded video and quality must be 480p.');
   }
   if (!['480p', '720p', '1080p'].includes(String(quality))) throw new Error('Invalid Seedance quality.');
@@ -235,6 +235,7 @@ export async function prepareSeedanceTemplateRequest(
   const credits = priceSeedanceCredits(baseCredits, step.parameters.priceAdjustmentCredits);
   return {
     credits,
+    templateId: run.template_id,
     payload: {
       prompt: inputPromptTokens(validatedPrompt, orderedSlots),
       image_urls: references.image,

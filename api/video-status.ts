@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { getSeedanceTask, SEEDANCE_ENDPOINT, seedanceResultUrl } from './_seedanceReference.js';
+import { createCreemBillingProvider } from './_shared/creemBilling.js';
 
 type RequestBody = {
   requestId?: string;
@@ -46,6 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   let activeUserId = '';
   let activeRequestId = '';
+  let activeEndpoint = '';
   let db: any;
   try {
     if (!supabaseUrl || !supabaseServiceKey) {
@@ -81,21 +83,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const requestId = validateRequestId(body.requestId);
     activeRequestId = requestId;
     const endpoint = validateEndpoint(body.endpoint);
+    activeEndpoint = endpoint;
     if (endpoint === SEEDANCE_ENDPOINT) {
       const apiKey = process.env.EVOLINK_API_KEY;
       if (!apiKey) return sendError(res, 500, 'CONFIG_ERROR', 'Seedance service is not configured');
-      const { data: job, error: jobError } = await supabase.from('seedance_reference_jobs')
+      let { data: job, error: jobError } = await supabase.from('seedance_reference_jobs')
         .select('request_id,video_url')
         .eq('request_id', requestId)
         .eq('user_id', user.id)
         .maybeSingle();
+      if (!job && !jobError) {
+        // A model submission may succeed while registration briefly fails. Recover only
+        // from a debit already tied to this authenticated user and request ID.
+        const { data: debit } = await supabase.from('creem_generation_debits')
+          .select('template_run_id').eq('request_id', requestId).eq('user_id', user.id)
+          .eq('status', 'submitted').maybeSingle();
+        if (debit) {
+          const { error: recoveryError } = await supabase.from('seedance_reference_jobs').upsert({
+            request_id: requestId, user_id: user.id, template_run_id: debit.template_run_id,
+          }, { onConflict: 'request_id', ignoreDuplicates: true });
+          if (recoveryError) return sendError(res, 503, 'JOB_REGISTRATION_PENDING', 'Video was submitted. Please retry its status shortly.');
+          job = { request_id: requestId, video_url: null };
+        }
+      }
       if (jobError || !job) return sendError(res, 404, 'JOB_NOT_FOUND', 'This video task does not belong to your account.');
       if (job.video_url) return res.status(200).json({ status: 'COMPLETED', videoUrl: job.video_url });
       const task = await getSeedanceTask(apiKey, requestId);
       const state = String(task.status || '').toLowerCase();
       if (state === 'failed' || state === 'cancelled' || state === 'canceled') {
-        const refund = await refundFailedGeneration(supabase, user.id, requestId);
-        return res.status(200).json({ status: 'FAILED', error: 'Generation failed. Your credits have been returned.', creditsRefunded: true, newCredits: refund?.new_balance });
+        const refund = await refundSeedanceGeneration(supabase, user.id, requestId);
+        if (!refund.refunded) return sendError(res, 503, 'REFUND_PENDING', 'Generation failed. Credit reversal is pending support review.');
+        return res.status(200).json({ status: 'FAILED', error: 'Generation failed. Your credits have been returned.', creditsRefunded: true, newCredits: refund.newBalance });
       }
       if (state !== 'completed') return res.status(200).json({ status: state === 'pending' ? 'IN_QUEUE' : 'IN_PROGRESS' });
       const providerUrl = seedanceResultUrl(task);
@@ -119,6 +137,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const { error: updateError } = await supabase.from('seedance_reference_jobs').update({ video_url: videoUrl }).eq('request_id', requestId).eq('user_id', user.id);
       if (updateError) return sendError(res, 503, 'RESULT_SAVE_FAILED', 'Video is ready but could not be saved yet. Please retry shortly.');
+      await supabase.from('creem_generation_debits').update({ status: 'completed', updated_at: new Date().toISOString() })
+        .eq('request_id', requestId).eq('user_id', user.id).eq('status', 'submitted');
       await supabase.rpc('complete_video_generation', { p_user_id: user.id, p_request_id: requestId });
       return res.status(200).json({ status: 'COMPLETED', videoUrl });
     }
@@ -223,14 +243,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
 
       if (db && activeUserId && activeRequestId && [404, 422].includes(err.statusCode)) {
-        const refund = await refundFailedGeneration(db, activeUserId, activeRequestId);
+        const refund = activeEndpoint === SEEDANCE_ENDPOINT
+          ? await refundSeedanceGeneration(db, activeUserId, activeRequestId)
+          : null;
+        const legacyRefund = activeEndpoint === SEEDANCE_ENDPOINT
+          ? null : await refundFailedGeneration(db, activeUserId, activeRequestId);
+        if (refund && !refund.refunded) {
+          return sendError(res, 503, 'REFUND_PENDING', 'Generation failed. Credit reversal is pending support review.');
+        }
         return res.status(200).json({
           status: 'FAILED',
           error: err.statusCode === 422
             ? 'The uploaded image does not meet the generation requirements. Your credits have been returned.'
             : 'Generation failed. Your credits have been returned.',
           creditsRefunded: true,
-          newCredits: refund?.new_balance,
+          newCredits: refund?.newBalance ?? legacyRefund?.new_balance,
         });
       }
       return sendError(res, err.statusCode, err.code, 'Unable to check generation status. Please try again later.');
@@ -680,6 +707,41 @@ function sendError(
     error,
     code,
   });
+}
+
+async function refundSeedanceGeneration(
+  supabase: any, userId: string, requestId: string,
+): Promise<{ refunded: boolean; newBalance?: number }> {
+  const { data: debit, error: lookupError } = await supabase.from('creem_generation_debits')
+    .select('wallet_id,debit_id,status').eq('request_id', requestId).eq('user_id', userId).maybeSingle();
+  if (lookupError) {
+    console.error('[video-status] Could not check Creem settlement:', lookupError);
+    if (lookupError.code === '42P01' || lookupError.code === 'PGRST205') {
+      const legacy = await refundFailedGeneration(supabase, userId, requestId);
+      return { refunded: Boolean(legacy && legacy.success !== false), newBalance: Number(legacy?.new_balance) };
+    }
+    return { refunded: false };
+  }
+  if (!debit) {
+    const legacy = await refundFailedGeneration(supabase, userId, requestId);
+    return { refunded: Boolean(legacy && legacy.success !== false), newBalance: Number(legacy?.new_balance) };
+  }
+  const key = process.env.CREEM_API_KEY;
+  if (!key || key.startsWith('creem_test_') || !debit.debit_id) return { refunded: false };
+  const provider = createCreemBillingProvider(key);
+  try {
+    if (debit.status !== 'reversed') {
+      await provider.reverse({ walletId: debit.wallet_id, transactionId: debit.debit_id });
+      const { error: saveError } = await supabase.from('creem_generation_debits')
+        .update({ status: 'reversed', updated_at: new Date().toISOString() })
+        .eq('request_id', requestId).eq('user_id', userId);
+      if (saveError) throw saveError;
+    }
+    return { refunded: true, newBalance: await provider.balance(debit.wallet_id) };
+  } catch (error) {
+    console.error('[video-status] Creem reversal needs reconciliation:', error);
+    return { refunded: false };
+  }
 }
 
 async function refundFailedGeneration(supabase: any, userId: string, requestId: string) {

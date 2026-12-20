@@ -18,7 +18,10 @@ import {
   useQuickUseRun,
 } from '../utils/quickUseRunManager';
 import { fetchUserCredits, getUserGenerationCount } from '../utils/api';
-import { GENERIC_VIDEO_TEMPLATE_ID, GENERIC_VIDEO_TEMPLATE_SLUG } from '../utils/genericVideoTemplate';
+import { GENERIC_VIDEO_SOURCE_CANDIDATE, GENERIC_VIDEO_TEMPLATE_ID, GENERIC_VIDEO_TEMPLATE_SLUG } from '../utils/genericVideoTemplate';
+import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability';
+import { readVideoDuration } from '../utils/videoDuration';
+import { supabase } from '../utils/supabase';
 import {
   clearQuickUseGuestDraft,
   loadQuickUseGuestDraft,
@@ -342,7 +345,9 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   const [experienceLoading, setExperienceLoading] = useState(false);
   const [experienceError, setExperienceError] = useState<string | null>(null);
   const [restoredQuickUseValues, setRestoredQuickUseValues] = useState<QuickUseInputValues | null>(null);
-  const paymentBusy = false;
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [creemCredits, setCreemCredits] = useState<number | null>(null);
+  const creemCheckoutUiEnabled = import.meta.env.VITE_CREEM_CHECKOUT_ENABLED === 'true';
   const quickUseSubmitRef = useRef(false);
 
   // The run itself lives outside this component. Home renders it while its
@@ -583,6 +588,10 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     mode: 'view' | 'use',
     initialValues: QuickUseInputValues | null = null,
   ) => {
+    if (CREEM_REVIEW_ONLY_VIDEO_EDIT && mode === 'use' && template.id !== GENERIC_VIDEO_TEMPLATE_ID) {
+      addToast('info', 'This template is temporarily view-only while its billing is updated. No credits will be charged.');
+      return;
+    }
     if (isQuickUseRunBusy()) {
       addToast('info', 'Your current Template generation is still running.');
       return;
@@ -632,6 +641,41 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     return () => { cancelled = true; };
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!user || selectedTemplateForModal?.id !== GENERIC_VIDEO_TEMPLATE_ID || !experienceMode) return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        const response = await fetch('/api/creem-generation-balance', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (!cancelled && Number.isSafeInteger(result.credits) && result.credits >= 0) setCreemCredits(result.credits);
+      } catch {
+        // Keep the last displayed balance; the next focus or poll can retry.
+      }
+    };
+    setCreemCredits(null);
+    void refresh();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    // Checkout grants credits asynchronously. Keep the restored Quick Use offer
+    // in sync when the customer returns from Creem without forcing a reload.
+    const interval = window.setInterval(refreshWhenVisible, 10_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [user?.id, selectedTemplateForModal?.id, experienceMode]);
+
 
   // Closing no longer has to argue with a running generation: the dock picks it
   // up, so the user can close this and keep browsing without losing anything.
@@ -647,6 +691,10 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
 
   const switchExperienceToUse = () => {
     if (!selectedTemplateForModal) return;
+    if (CREEM_REVIEW_ONLY_VIDEO_EDIT && selectedTemplateForModal.id !== GENERIC_VIDEO_TEMPLATE_ID) {
+      setExperienceError('This template is temporarily view-only while its billing is updated.');
+      return;
+    }
     if (!canUseProTemplate(selectedTemplateForModal)) {
       closeTemplateExperience();
       setModalType('upgrade');
@@ -664,7 +712,47 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     navigate('/pricing');
   };
 
+  const handleQuickUsePayPerUse = async (values: QuickUseInputValues) => {
+    if (!user || !selectedTemplateForModal || paymentBusy) return;
+    if (CREEM_REVIEW_ONLY_VIDEO_EDIT && selectedTemplateForModal.id !== GENERIC_VIDEO_TEMPLATE_ID) {
+      setExperienceError('This template is temporarily view-only while its billing is updated.');
+      return;
+    }
+    const video = values[GENERIC_VIDEO_SOURCE_CANDIDATE];
+    if (!(video instanceof File)) {
+      setExperienceError('Upload your original video before checkout.');
+      return;
+    }
+    setPaymentBusy(true);
+    setExperienceError(null);
+    try {
+      await saveQuickUseGuestDraft(selectedTemplateForModal, values, { userId: user.id, requirePersistence: true });
+      const sourceSeconds = await readVideoDuration(video);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Sign in before checkout.');
+      const response = await fetch('/api/creem-video-checkout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceSeconds, requestId: crypto.randomUUID() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Checkout is unavailable.');
+      const checkoutUrl = new URL(result.checkoutUrl);
+      if (checkoutUrl.protocol !== 'https:' || !checkoutUrl.hostname.endsWith('.creem.io')) {
+        throw new Error('The payment provider returned an invalid checkout link.');
+      }
+      window.location.assign(checkoutUrl.toString());
+    } catch (error) {
+      setExperienceError(error instanceof Error ? error.message : 'Checkout is unavailable.');
+      setPaymentBusy(false);
+    }
+  };
+
   const handleQuickUseGenerate = async (values: QuickUseInputValues, estimatedCredits: number) => {
+    if (CREEM_REVIEW_ONLY_VIDEO_EDIT && selectedTemplateForModal?.id !== GENERIC_VIDEO_TEMPLATE_ID) {
+      setExperienceError('This template is temporarily view-only while its billing is updated.');
+      return;
+    }
     if (quickUseSubmitRef.current || paymentBusy) return;
     if (!user) {
       if (!selectedTemplateForModal) return;
@@ -678,7 +766,13 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       return;
     }
     if (!selectedTemplateForModal || !experienceDetail) return;
-    if (!user.isWhitelisted && user.credits < estimatedCredits) {
+    if (selectedTemplateForModal.id === GENERIC_VIDEO_TEMPLATE_ID
+      ? (creemCredits ?? 0) < estimatedCredits
+      : (!user.isWhitelisted && user.credits < estimatedCredits)) {
+      if (selectedTemplateForModal.id === GENERIC_VIDEO_TEMPLATE_ID) {
+        setExperienceError('Your generation credits have not arrived yet. Refresh your balance or complete the one-time checkout.');
+        return;
+      }
       await handleQuickUseInsufficientCredits(values);
       return;
     }
@@ -1097,11 +1191,12 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             isAdmin={Boolean(user?.isAdmin)}
             initialValues={restoredQuickUseValues}
             showCreditEstimate={Boolean(user)}
-            availableCredits={user?.credits}
+            availableCredits={selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID ? (creemCredits ?? 0) : user?.credits}
             execution={executionProgress}
             onClose={closeTemplateExperience}
             onUse={switchExperienceToUse}
             onGenerate={handleQuickUseGenerate}
+            onPayPerUse={creemCheckoutUiEnabled && selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID ? handleQuickUsePayPerUse : undefined}
             paymentBusy={paymentBusy}
             onMinimize={closeTemplateExperience}
             onCancel={cancelQuickUseRun}

@@ -13,6 +13,7 @@ test('video duration resolves to fixed, non-user-editable product amounts', () =
     ['video-edit-480p-15s', 334, 399],
   ]);
   assert.equal(quoteGenericVideo(4.2).sku, 'video-edit-480p-5s');
+  assert.equal(quoteGenericVideo(4).credits, 112);
   assert.throws(() => quoteGenericVideo(16));
 });
 
@@ -93,6 +94,25 @@ test('checkout catalog rejects products with missing or unmoderated credits', as
     });
     product.features[0].customer_credits.requires_moderation = false;
     await assert.rejects(() => provider.getGenerationProduct('prod_test123'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('customer and generation wallet lookup never substitutes another wallet', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/v1/customers?email=')) return Response.json({ id: 'cust_abc' });
+    return Response.json({ object: 'list', data: [
+      { id: 'cca_other', customer_id: 'cust_abc', name: 'loyalty', status: 'active' },
+      { id: 'cca_generation', customer_id: 'cust_abc', name: 'generation', status: 'active' },
+      { id: 'cca_wrong', customer_id: 'cust_other', name: 'generation', status: 'active' },
+    ] });
+  };
+  try {
+    const provider = createCreemBillingProvider('creem_test_example');
+    assert.equal(await provider.findCustomerByEmail('user@example.com'), 'cust_abc');
+    assert.equal(await provider.findGenerationWallet('cust_abc'), 'cca_generation');
   } finally {
     globalThis.fetch = originalFetch;
   }

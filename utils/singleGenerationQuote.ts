@@ -15,7 +15,8 @@ export function quoteGenericVideo(sourceSeconds: number): SingleGenerationQuote 
   if (!Number.isFinite(sourceSeconds) || sourceSeconds < 4 || sourceSeconds > 15) {
     throw new Error('Original video must be 4–15 seconds.');
   }
-  const billableSeconds = Math.ceil(sourceSeconds);
+  // The smallest checkout product covers up to five seconds, including a 4s upload.
+  const billableSeconds = Math.max(5, Math.ceil(sourceSeconds));
   return {
     sku: `video-edit-480p-${billableSeconds}s`,
     billableSeconds,

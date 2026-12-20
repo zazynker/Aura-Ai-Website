@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { fal } from "@fal-ai/client";
 import { createClient } from "@supabase/supabase-js";
 import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
+import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability.js';
 
 export const config = { maxDuration: 60 };
 
@@ -1228,6 +1229,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Only allow POST requests
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
+  }
+  if (CREEM_REVIEW_ONLY_VIDEO_EDIT) {
+    return res.status(503).json({
+      code: 'FEATURE_PAUSED',
+      error: 'Image generation is temporarily paused while billing is updated. No credits were charged.',
+    });
   }
 
   // ============================================

@@ -2,6 +2,11 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { prepareSeedanceTemplateRequest, SEEDANCE_ENDPOINT, submitSeedanceJob } from './_seedanceReference.js';
 import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
+import { createCreemBillingProvider } from './_shared/creemBilling.js';
+import { findCreemGenerationWallet } from './_shared/creemWallet.js';
+import { GENERIC_VIDEO_TEMPLATE_ID } from '../utils/genericVideoTemplate.js';
+import { quoteGenericVideo } from '../utils/singleGenerationQuote.js';
+import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability.js';
 
 type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference';
 type CharacterOrientation = 'video' | 'image';
@@ -146,6 +151,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         'Invalid video mode'
       );
     }
+    if (CREEM_REVIEW_ONLY_VIDEO_EDIT && mode !== 'seedance_reference') {
+      return sendError(res, 503, 'FEATURE_PAUSED', 'This video mode is temporarily paused while billing is updated. No credits were charged.');
+    }
     if (mode === 'lip_sync') {
       return sendError(res, 403, 'FEATURE_UNAVAILABLE', 'Lip Sync is unavailable. No generation was started or charged.');
     }
@@ -159,6 +167,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           body.prompt, body.referenceInputs, supabaseUrl,
           body.duration,
         );
+        if (CREEM_REVIEW_ONLY_VIDEO_EDIT && prepared.templateId !== GENERIC_VIDEO_TEMPLATE_ID) {
+          return sendError(res, 503, 'FEATURE_PAUSED', 'This template is temporarily paused while billing is updated. No credits were charged.');
+        }
         const { data: existingJob } = await supabase.from('seedance_reference_jobs')
           .select('request_id')
           .eq('template_run_id', body.templateRunId)
@@ -166,14 +177,96 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .order('created_at', { ascending: false })
           .limit(1).maybeSingle();
         if (existingJob?.request_id) {
-          const { data: currentUser } = await supabase.from('users').select('credits').eq('id', user.id).maybeSingle();
+          const isCreem = prepared.templateId === GENERIC_VIDEO_TEMPLATE_ID;
+          const { data: currentUser } = isCreem ? { data: null } : await supabase.from('users').select('credits').eq('id', user.id).maybeSingle();
           return res.status(200).json({
             success: true, requestId: existingJob.request_id, endpoint: SEEDANCE_ENDPOINT,
             mode, creditsUsed: prepared.credits, creditsDeducted: 0,
-            newCredits: Number(currentUser?.credits || 0), resumed: true,
+            newCredits: isCreem ? undefined : Number(currentUser?.credits || 0), resumed: true,
           });
         }
         await checkRateLimit(supabase, user.id);
+        if (prepared.templateId === GENERIC_VIDEO_TEMPLATE_ID) {
+          if (!user.email || !user.email_confirmed_at || !process.env.CREEM_API_KEY
+            || process.env.CREEM_API_KEY.startsWith('creem_test_')) {
+            throw new ApiError(503, 'CREEM_UNAVAILABLE', 'Generation credits are not available yet.');
+          }
+          const quote = quoteGenericVideo(prepared.payload.duration);
+          if (quote.credits !== prepared.credits) {
+            throw new ApiError(503, 'PRICE_MISMATCH', 'This video quote is unavailable. No credits were charged.');
+          }
+          const provider = createCreemBillingProvider(process.env.CREEM_API_KEY);
+          const walletId = await findCreemGenerationWallet(provider, user.email);
+          if (!walletId) throw new ApiError(402, 'INSUFFICIENT_CREDITS', 'Buy credits before generating.', { required: prepared.credits, available: 0 });
+          const before = await provider.balance(walletId);
+          if (before < prepared.credits) {
+            throw new ApiError(402, 'INSUFFICIENT_CREDITS', 'Buy credits before generating.', { required: prepared.credits, available: before });
+          }
+          let moderation;
+          try {
+            moderation = await screenGenerationIfConfigured(prepared.payload.prompt, `${user.id}:video:${body.templateRunId}:${body.templateStepId}`);
+          } catch (error) {
+            const failure = moderationFailure(error);
+            throw new ApiError(503, failure.code, failure.message);
+          }
+          const { error: reserveError } = await supabase.from('creem_generation_debits').insert({
+            template_run_id: body.templateRunId, user_id: user.id, wallet_id: walletId,
+            credits: prepared.credits, status: 'pending',
+          });
+          if (reserveError) {
+            if (reserveError.code === '23505') throw new ApiError(409, 'RUN_IN_PROGRESS', 'This generation was already started. Please refresh its status.');
+            throw new ApiError(503, 'SETTLEMENT_UNAVAILABLE', 'Generation settlement is unavailable. No credits were charged.');
+          }
+          let debitId: string | null = null;
+          let submittedRequestId: string | null = null;
+          try {
+            debitId = await provider.debit({
+              walletId, amount: prepared.credits, reference: `gen:${body.templateRunId}`,
+              idempotencyKey: `gen_${body.templateRunId}`, moderationId: moderation.id,
+            });
+            const { error: debitSaveError } = await supabase.from('creem_generation_debits').update({
+              debit_id: debitId, status: 'debited', updated_at: new Date().toISOString(),
+            }).eq('template_run_id', body.templateRunId).eq('user_id', user.id);
+            if (debitSaveError) throw debitSaveError;
+            const requestId = await submitSeedanceJob(apiKey, prepared.payload);
+            submittedRequestId = requestId;
+            const { error: submitSaveError } = await supabase.from('creem_generation_debits').update({
+              request_id: requestId, status: 'submitted', updated_at: new Date().toISOString(),
+            }).eq('template_run_id', body.templateRunId).eq('user_id', user.id);
+            if (submitSaveError) throw submitSaveError;
+            const { error: jobError } = await supabase.from('seedance_reference_jobs').insert({
+              request_id: requestId, user_id: user.id, template_run_id: body.templateRunId,
+            });
+            if (jobError) throw jobError;
+            return res.status(200).json({
+              success: true, requestId, endpoint: SEEDANCE_ENDPOINT, mode,
+              creditsUsed: prepared.credits, creditsDeducted: prepared.credits,
+              newCredits: await provider.balance(walletId),
+            });
+          } catch (error) {
+            if (submittedRequestId) {
+              console.error('[generate-video] Submitted video needs registration recovery:', {
+                requestId: submittedRequestId, error,
+              });
+              throw new ApiError(503, 'GENERATION_REGISTRATION_PENDING',
+                'Video was submitted, but status registration is pending. No credits were reversed.',
+                { requestId: submittedRequestId });
+            }
+            if (debitId) {
+              try {
+                await provider.reverse({ walletId, transactionId: debitId });
+                await supabase.from('creem_generation_debits').update({ status: 'reversed', updated_at: new Date().toISOString() })
+                  .eq('template_run_id', body.templateRunId).eq('user_id', user.id);
+              } catch (reverseError) {
+                console.error('[generate-video] Creem reversal needs reconciliation:', reverseError);
+                throw new ApiError(503, 'REFUND_PENDING', 'Generation could not start. Support is reconciling the charged credits.');
+              }
+              throw new ApiError(503, 'GENERATION_START_FAILED', 'Generation could not start. Charged credits were returned.');
+            }
+            console.error('[generate-video] Creem debit state needs reconciliation:', error);
+            throw new ApiError(503, 'GENERATION_START_FAILED', 'Generation could not start. Please contact support if credits appear missing.');
+          }
+        }
         const userData = await checkCredits(supabase, user.id, prepared.credits);
         try {
           await screenGenerationIfConfigured(prepared.payload.prompt, `${user.id}:video:${body.templateRunId}:${body.templateStepId}`);

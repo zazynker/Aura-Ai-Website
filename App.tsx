@@ -17,6 +17,7 @@ import {
 } from './utils/notificationsApi';
 import type { CreatorRewardCelebration } from './types';
 import { consumePendingAuthAttempt, trackAuthFunnelEvent } from './utils/authFunnelAnalytics';
+import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from './utils/reviewAvailability';
 
 const pendingCelebrationClaims = new Map<string, Promise<CreatorRewardCelebration | null>>();
 
@@ -226,10 +227,10 @@ const AppContent = () => {
             path="/templates/:templateId"
             element={<TemplateDetail />}
           />
-          <Route path="/modify" element={<Modify />} />
+          <Route path="/modify" element={CREEM_REVIEW_ONLY_VIDEO_EDIT ? <Navigate to="/" replace /> : <Modify />} />
           <Route
             path="/video"
-            element={<Video />}
+            element={CREEM_REVIEW_ONLY_VIDEO_EDIT ? <Navigate to="/" replace /> : <Video />}
           />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Login isSignup />} />

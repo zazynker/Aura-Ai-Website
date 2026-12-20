@@ -36,7 +36,8 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
     }
     if (!response.ok) {
       // Do not log the body: payment API errors can contain customer information.
-      throw new BillingProviderError(response.status === 402 ? 'INSUFFICIENT_CREDITS' : 'PROVIDER_ERROR');
+      throw new BillingProviderError(response.status === 404 ? 'NOT_FOUND'
+        : response.status === 422 ? 'UNPROCESSABLE' : 'PROVIDER_ERROR');
     }
     const json: unknown = await response.json().catch(() => null);
     if (!json || typeof json !== 'object' || Array.isArray(json)) throw new BillingProviderError('INVALID_RESPONSE');
@@ -91,12 +92,37 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
       const result = await request('/v1/customers', 'POST', { email, ...(name ? { name } : {}), external_id: externalId });
       return checkedId(result.id, 'cust_');
     },
+    async findCustomerByEmail(email) {
+      if (!email || !email.includes('@')) throw new BillingProviderError('INVALID_EMAIL');
+      try {
+        const result = await request(`/v1/customers?email=${encodeURIComponent(email)}`);
+        return checkedId(result.id, 'cust_');
+      } catch (error) {
+        if (error instanceof BillingProviderError && error.code === 'NOT_FOUND') return null;
+        throw error;
+      }
+    },
     async createGenerationWallet(customerId) {
       checkedId(customerId, 'cust_');
       const result = await request('/v1/customer-credits/accounts', 'POST', {
         customer_id: customerId, name: 'generation', unit_label: 'credits',
       });
       return checkedId(result.id, 'cca_');
+    },
+    async findGenerationWallet(customerId) {
+      checkedId(customerId, 'cust_');
+      const result = await request(`/v1/customer-credits/accounts?customer_id=${encodeURIComponent(customerId)}&limit=100`);
+      const accounts = Array.isArray(result.data) ? result.data
+        : Array.isArray(result.items) ? result.items
+          : result.data && typeof result.data === 'object' && Array.isArray((result.data as Record<string, unknown>).items)
+            ? (result.data as Record<string, unknown>).items as unknown[] : [];
+      const wallets = accounts.filter((account): account is Record<string, unknown> =>
+        Boolean(account && typeof account === 'object' && !Array.isArray(account)
+          && (account as Record<string, unknown>).name === 'generation'
+          && (account as Record<string, unknown>).customer_id === customerId
+          && (account as Record<string, unknown>).status === 'active'));
+      if (wallets.length > 1) throw new BillingProviderError('INVALID_RESPONSE');
+      return wallets.length ? checkedId(wallets[0].id, 'cca_') : null;
     },
     async balance(walletId) {
       checkedId(walletId, 'cca_');

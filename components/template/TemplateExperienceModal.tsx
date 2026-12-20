@@ -221,7 +221,7 @@ export const TemplateExperienceModal = ({
     void readVideoDuration(file).then((seconds) => {
       if (!cancelled && seconds >= 4 && seconds <= 15) {
         setSourceVideoSeconds(seconds);
-        setValues((current) => ({ ...current, [GENERIC_VIDEO_DURATION_CANDIDATE]: Math.ceil(seconds) }));
+        setValues((current) => ({ ...current, [GENERIC_VIDEO_DURATION_CANDIDATE]: Math.max(5, Math.ceil(seconds)) }));
       }
     }).catch(() => {});
     return () => { cancelled = true; };

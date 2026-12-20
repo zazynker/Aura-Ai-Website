@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { fal } from '@fal-ai/client';
 import { createClient } from '@supabase/supabase-js';
 import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
+import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability.js';
 
 export const config = { maxDuration: 300 };
 
@@ -91,6 +92,9 @@ const boundedNumber = (
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
+  }
+  if (CREEM_REVIEW_ONLY_VIDEO_EDIT) {
+    return sendError(res, 503, 'FEATURE_PAUSED', 'Audio generation is temporarily paused while billing is updated. No credits were charged.');
   }
 
   try {

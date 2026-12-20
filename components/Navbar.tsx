@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import { User as UserIcon, LogOut, LayoutDashboard, CreditCard, Sparkles, Sun, Moon, Bell, Check, AlertCircle, Sparkles as SparklesOutline, Pencil, Menu, X, Images, Video as VideoIcon, Blocks, LayoutTemplate } from 'lucide-react';
+import { User as UserIcon, LogOut, LayoutDashboard, CreditCard, Sparkles, Sun, Moon, Bell, Check, AlertCircle, Sparkles as SparklesOutline, Pencil, Menu, X, Blocks, LayoutTemplate } from 'lucide-react';
 import { Button } from './ui/Button';
 import { ProfileSettingsModal } from './ProfileSettingsModal';
 import {
@@ -44,8 +44,6 @@ const getNotificationLink = (notification: UserNotification): string => {
 
 const primaryNavItems = [
   { to: '/', label: 'Templates', icon: LayoutTemplate },
-  { to: '/modify', label: 'Image', icon: Images },
-  { to: '/video', label: 'Video', icon: VideoIcon },
   { to: '/templates/create', label: 'Builder', icon: Blocks },
   { to: '/pricing', label: 'Plans', icon: CreditCard },
 ] as const;

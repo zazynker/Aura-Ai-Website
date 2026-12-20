@@ -38,6 +38,7 @@ import {
   createRunIdempotencyKey,
   startTemplateRun,
 } from '../utils/templateRunApi';
+import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability';
 
 const getFeatureIcon = (featureName: string) => {
   if (featureName.includes('Lip Sync')) return Mic;
@@ -240,6 +241,10 @@ export const TemplateDetail = () => {
   };
 
   const handleUseTemplate = async () => {
+    if (CREEM_REVIEW_ONLY_VIDEO_EDIT) {
+      addToast('info', 'This template is temporarily view-only while its billing is updated. No credits will be charged.');
+      return;
+    }
     if (!template || template.status !== 'published') {
       addToast('info', 'This template is not published yet.');
       return;

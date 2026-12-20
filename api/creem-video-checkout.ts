@@ -1,0 +1,73 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { createClient } from '@supabase/supabase-js';
+import { BillingProviderError, createCreemBillingProvider } from './_shared/creemBilling.js';
+import { ensureCreemGenerationWallet } from './_shared/creemWallet.js';
+import { quoteGenericVideo } from '../utils/singleGenerationQuote.js';
+
+const productEnvBySeconds: Record<number, string> = {
+  5: 'CREEM_PRODUCT_VIDEO_EDIT_5S',
+  6: 'CREEM_PRODUCT_VIDEO_EDIT_6S',
+  7: 'CREEM_PRODUCT_VIDEO_EDIT_7S',
+  8: 'CREEM_PRODUCT_VIDEO_EDIT_8S',
+  9: 'CREEM_PRODUCT_VIDEO_EDIT_9S',
+  10: 'CREEM_PRODUCT_VIDEO_EDIT_10S',
+  11: 'CREEM_PRODUCT_VIDEO_EDIT_11S',
+  12: 'CREEM_PRODUCT_VIDEO_EDIT_12S',
+  13: 'CREEM_PRODUCT_VIDEO_EDIT_13S',
+  14: 'CREEM_PRODUCT_VIDEO_EDIT_14S',
+  15: 'CREEM_PRODUCT_VIDEO_EDIT_15S',
+};
+
+/** Creates only a fixed-price, one-unit checkout. Paid credits are granted by CREEM, never here. */
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (process.env.CREEM_CHECKOUT_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'One-time checkout is not available yet.' });
+  }
+  const key = process.env.CREEM_API_KEY;
+  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key || key.startsWith('creem_test_') || !supabaseUrl || !serviceKey) {
+    return res.status(503).json({ error: 'One-time checkout is not configured.' });
+  }
+  const token = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
+    ? req.headers.authorization.slice(7) : '';
+  if (!token) return res.status(401).json({ error: 'Sign in before checkout.' });
+  const supabase = createClient(supabaseUrl, serviceKey);
+  const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+  if (authError || !user?.email || !user.email_confirmed_at) {
+    return res.status(401).json({ error: 'A verified account is required for checkout.' });
+  }
+  let body: Record<string, unknown>;
+  try { body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {}; }
+  catch { return res.status(400).json({ error: 'Invalid request.' }); }
+  const seconds = Number(body?.sourceSeconds);
+  const requestId = body?.requestId;
+  if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)) {
+    return res.status(400).json({ error: 'Invalid checkout request ID.' });
+  }
+  let quote;
+  try { quote = quoteGenericVideo(seconds); }
+  catch { return res.status(400).json({ error: 'Original video must be 4–15 seconds.' }); }
+  const productId = process.env[productEnvBySeconds[quote.billableSeconds]];
+  if (!productId) return res.status(503).json({ error: 'This video length is not available for checkout yet.' });
+  const provider = createCreemBillingProvider(key);
+  try {
+    const product = await provider.getGenerationProduct(productId);
+    if (product.priceCents !== quote.priceCents || product.credits !== quote.credits) {
+      return res.status(503).json({ error: 'The checkout product does not match the displayed offer.' });
+    }
+    const { customerId } = await ensureCreemGenerationWallet(provider, { id: user.id, email: user.email });
+    const checkout = await provider.createCheckout({
+      productId,
+      customerId,
+      successUrl: 'https://www.dogmilkai.com/',
+      requestId: `${user.id}:${requestId}`,
+      referenceId: user.id,
+    });
+    return res.status(200).json({ checkoutUrl: checkout.url, checkoutId: checkout.id, credits: quote.credits, priceCents: quote.priceCents });
+  } catch (error) {
+    console.error('[creem-video-checkout] Checkout failed:', error instanceof BillingProviderError ? error.code : 'UNEXPECTED');
+    return res.status(503).json({ error: 'Checkout could not be started. No payment was made.' });
+  }
+}
