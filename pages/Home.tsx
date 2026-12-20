@@ -644,7 +644,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.access_token) return;
-        const response = await fetch('/api/creem-generation-balance', {
+        const response = await fetch('/api/creem-billing', {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
         if (!response.ok) return;
@@ -722,10 +722,10 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       const sourceSeconds = await readVideoDuration(video);
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error('Sign in before checkout.');
-      const response = await fetch('/api/creem-video-checkout', {
+      const response = await fetch('/api/creem-billing', {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceSeconds, requestId: crypto.randomUUID() }),
+        body: JSON.stringify({ kind: 'video', sourceSeconds, requestId: crypto.randomUUID() }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Checkout is unavailable.');

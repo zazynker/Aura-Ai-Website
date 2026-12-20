@@ -32,10 +32,10 @@ export const Pricing = () => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error('Sign in before checkout.');
-      const response = await fetch(offer === 'pro' ? '/api/creem-pro-checkout' : '/api/creem-pack-checkout', {
+      const response = await fetch('/api/creem-billing', {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(offer === 'pro' ? {} : { credits: offer }), requestId: crypto.randomUUID() }),
+        body: JSON.stringify({ kind: offer === 'pro' ? 'pro' : 'pack', ...(offer === 'pro' ? {} : { credits: offer }), requestId: crypto.randomUUID() }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Checkout is unavailable.');

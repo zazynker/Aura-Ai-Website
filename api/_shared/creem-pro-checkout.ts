@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
-import { BillingProviderError, createCreemBillingProvider } from './_shared/creemBilling.js';
-import { ensureCreemGenerationWallet } from './_shared/creemWallet.js';
+import { BillingProviderError, createCreemBillingProvider } from './creemBilling.js';
+import { ensureCreemGenerationWallet } from './creemWallet.js';
 
 const PRO_PRICE_CENTS = 2990;
 const PRO_MONTHLY_CREDITS = 3300;

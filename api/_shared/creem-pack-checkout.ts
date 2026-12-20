@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
-import { BillingProviderError, createCreemBillingProvider } from './_shared/creemBilling.js';
-import { ensureCreemGenerationWallet } from './_shared/creemWallet.js';
-import { findCreditPackOffer } from '../utils/creditPackOffers.js';
+import { BillingProviderError, createCreemBillingProvider } from './creemBilling.js';
+import { ensureCreemGenerationWallet } from './creemWallet.js';
+import { findCreditPackOffer } from '../../utils/creditPackOffers.js';
 
 /** A credit pack is a fixed, one-unit CREEM product. Credits are granted by CREEM after payment. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

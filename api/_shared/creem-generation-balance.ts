@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
-import { createCreemBillingProvider } from './_shared/creemBilling.js';
-import { findCreemGenerationWallet } from './_shared/creemWallet.js';
+import { createCreemBillingProvider } from './creemBilling.js';
+import { findCreemGenerationWallet } from './creemWallet.js';
 
 /** Read-only balance for the AI generation wallet. Creem is the source of truth. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

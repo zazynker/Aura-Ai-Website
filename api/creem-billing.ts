@@ -3,6 +3,9 @@ import { createClient } from '@supabase/supabase-js';
 import { BillingProviderError, createCreemBillingProvider } from './_shared/creemBilling.js';
 import { ensureCreemGenerationWallet } from './_shared/creemWallet.js';
 import { quoteGenericVideo } from '../utils/singleGenerationQuote.js';
+import packCheckout from './_shared/creem-pack-checkout.js';
+import proCheckout from './_shared/creem-pro-checkout.js';
+import generationBalance from './_shared/creem-generation-balance.js';
 
 const productEnvBySeconds: Record<number, string> = {
   5: 'CREEM_PRODUCT_VIDEO_EDIT_5S',
@@ -20,7 +23,14 @@ const productEnvBySeconds: Record<number, string> = {
 
 /** Creates only a fixed-price, one-unit checkout. Paid credits are granted by CREEM, never here. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method === 'GET') return generationBalance(req, res);
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  let body: Record<string, unknown>;
+  try { body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {}; }
+  catch { return res.status(400).json({ error: 'Invalid request.' }); }
+  if (body.kind === 'pack') return packCheckout(req, res);
+  if (body.kind === 'pro') return proCheckout(req, res);
+  if (body.kind !== 'video') return res.status(400).json({ error: 'Invalid checkout type.' });
   if (process.env.CREEM_CHECKOUT_ENABLED !== 'true') {
     return res.status(503).json({ error: 'One-time checkout is not available yet.' });
   }
@@ -38,9 +48,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (authError || !user?.email || !user.email_confirmed_at) {
     return res.status(401).json({ error: 'A verified account is required for checkout.' });
   }
-  let body: Record<string, unknown>;
-  try { body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {}; }
-  catch { return res.status(400).json({ error: 'Invalid request.' }); }
   const seconds = Number(body?.sourceSeconds);
   const requestId = body?.requestId;
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)) {
