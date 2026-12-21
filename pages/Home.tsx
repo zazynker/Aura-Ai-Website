@@ -653,10 +653,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
         if (!Number.isSafeInteger(result.credits) || result.credits < 0) throw new Error('Generation balance response was invalid.');
         if (!cancelled) {
           setCreemCredits(result.credits);
-          setCreemBalanceError(result.state === 'customer_missing'
-            ? 'This login email has no Creem customer in the configured environment.'
-            : result.state === 'wallet_missing'
-              ? 'This Creem customer has no generation wallet.' : null);
+          setCreemBalanceError(null);
         }
       } catch {
         if (!cancelled) setCreemBalanceError('Could not load Creem generation credits. Refresh and try again.');
@@ -767,12 +764,12 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       return;
     }
     if (!selectedTemplateForModal || !experienceDetail) return;
-    if (creemCredits === null || creemBalanceError) {
+    if (estimatedCredits > 0 && (creemCredits === null || creemBalanceError)) {
       setExperienceError(creemBalanceError || 'Checking Creem generation credits. Please try again shortly.');
       return;
     }
-    if (creemCredits < estimatedCredits) {
-      setExperienceError('Insufficient Creem generation credits. Buy a credit pack and refresh your balance.');
+    if (creemCredits !== null && creemCredits < estimatedCredits) {
+      await handleQuickUseInsufficientCredits(values);
       return;
     }
     setExperienceError(null);
@@ -1185,17 +1182,20 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             mode={experienceMode}
             detail={experienceDetail}
             loading={experienceLoading}
-            error={experienceError || creemBalanceError}
+            error={experienceError}
             generationAvailable={!CREEM_REVIEW_ONLY_VIDEO_EDIT || selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID}
             isAdmin={Boolean(user?.isAdmin)}
             initialValues={restoredQuickUseValues}
             showCreditEstimate={Boolean(user)}
-            availableCredits={creemCredits ?? 0}
+            availableCredits={creemCredits ?? undefined}
+            balancePending={Boolean(user) && creemCredits === null && !creemBalanceError}
+            balanceError={user ? creemBalanceError : null}
             execution={executionProgress}
             onClose={closeTemplateExperience}
             onUse={switchExperienceToUse}
             onGenerate={handleQuickUseGenerate}
             onPayPerUse={creemCheckoutUiEnabled && selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID ? handleQuickUsePayPerUse : undefined}
+            onBuyCredits={creemCheckoutUiEnabled ? handleQuickUseInsufficientCredits : undefined}
             paymentBusy={paymentBusy}
             onMinimize={closeTemplateExperience}
             onCancel={cancelQuickUseRun}

@@ -71,7 +71,10 @@ interface TemplateExperienceModalProps {
   initialValues?: QuickUseInputValues | null;
   showCreditEstimate?: boolean;
   availableCredits?: number;
+  balancePending?: boolean;
+  balanceError?: string | null;
   onPayPerUse?: (values: QuickUseInputValues, estimatedCredits: number) => void | Promise<void>;
+  onBuyCredits?: (values: QuickUseInputValues) => void | Promise<void>;
   paymentBusy?: boolean;
 }
 
@@ -108,7 +111,10 @@ export const TemplateExperienceModal = ({
   onUse,
   showCreditEstimate = true,
   availableCredits,
+  balancePending = false,
+  balanceError = null,
   onPayPerUse,
+  onBuyCredits,
   paymentBusy = false,
 }: TemplateExperienceModalProps) => {
   const [values, setValues] = useState<QuickUseInputValues>({});
@@ -172,6 +178,8 @@ export const TemplateExperienceModal = ({
   // the provider wallet before any checkout or generation is authorized.
   const needsCheckout = showCreditEstimate && estimatedCredits > 0
     && typeof availableCredits === 'number' && availableCredits < estimatedCredits;
+  const canPayPerUse = Boolean(onPayPerUse && hasCashPrice);
+  const balanceBlocked = estimatedCredits > 0 && (balancePending || Boolean(balanceError));
 
   useEffect(() => {
     if (!definition) {
@@ -293,7 +301,7 @@ export const TemplateExperienceModal = ({
   };
 
   const handleGenerate = () => {
-    if (!definition) return;
+    if (!definition || balanceBlocked) return;
     if (isGenericVideo && sourceVideoSeconds === null) {
       setValidationError('Upload a valid 4–15 second original video first.');
       return;
@@ -306,7 +314,8 @@ export const TemplateExperienceModal = ({
     setValidationError(null);
     if (paymentBusy) return;
     if (needsCheckout) {
-      void onPayPerUse?.(values, estimatedCredits);
+      if (canPayPerUse) void onPayPerUse?.(values, estimatedCredits);
+      else void onBuyCredits?.(values);
       return;
     }
     const hasCachedAdminDemo = Boolean(detail?.id && cachedAdminDemos.get(detail.id)?.files.length);
@@ -392,20 +401,25 @@ export const TemplateExperienceModal = ({
               variant="gradient"
               size={isGenericVideo ? 'sm' : 'md'}
               className="w-full"
-              disabled={paymentBusy || (needsCheckout && (!onPayPerUse || !hasCashPrice)) || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
+              disabled={paymentBusy || balanceBlocked || (needsCheckout && !canPayPerUse && !onBuyCredits) || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
               onClick={() => handleGenerate()}
             >
-              {isGenericVideo && sourceVideoSeconds === null
+              {balancePending && estimatedCredits > 0
+                ? 'Checking credits…'
+                : isGenericVideo && sourceVideoSeconds === null
                 ? 'Upload video to see price'
                 : !showCreditEstimate
                 ? 'Generate'
                 : estimatedCredits === 0
                   ? 'Free · Generate'
                   : needsCheckout
-                    ? `${estimatedCredits} credits · $${(cashPriceCents / 100).toFixed(2)} one-time${onPayPerUse ? '' : ' (coming soon)'}`
+                    ? canPayPerUse
+                      ? `${estimatedCredits} credits · $${(cashPriceCents / 100).toFixed(2)} one-time`
+                      : onBuyCredits ? `Buy credits · ${estimatedCredits} needed` : `${estimatedCredits} credits needed`
                     : `${estimatedCredits} credits · Generate${hasCashPrice ? ` ($${(cashPriceCents / 100).toFixed(2)} if needed)` : ''}`}
             </Button>
-            {needsCheckout && !onPayPerUse && <p className="text-center text-xs text-amber-600 dark:text-amber-400">One-time checkout is being connected. No charge will be made.</p>}
+            {balanceError && <p role="status" className="text-center text-xs text-amber-600 dark:text-amber-400">{balanceError}</p>}
+            {needsCheckout && !canPayPerUse && !onBuyCredits && <p className="text-center text-xs text-amber-600 dark:text-amber-400">Credit purchases are currently unavailable.</p>}
           </div>
       )
     : null;
