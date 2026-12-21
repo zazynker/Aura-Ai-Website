@@ -3534,7 +3534,7 @@ export const TemplateBuilder = () => {
                               <button type="button" onClick={() => updateImageToVideoSettings({ cashPriceMode: 'auto', cashPriceCents: suggestedCashCents })}
                                 className="rounded border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">Use suggested ${ (suggestedCashCents / 100).toFixed(2) }</button>
                             </div>
-                            <p className="mt-1 text-[11px] text-slate-500">Cash checkout is unavailable during the payment-provider migration. Estimated EvoLink cost ${estimatedProviderUsd.toFixed(2)}. Recheck the final price and payment fees before reopening sales.</p>
+                            <p className="mt-1 text-[11px] text-slate-500">This custom template is not connected to checkout yet. Its cash price is a draft; publishing it does not create a Creem product or enable paid generation. Estimated EvoLink cost ${estimatedProviderUsd.toFixed(2)}.</p>
                             {estimatedNetUsd < estimatedProviderUsd && <p className="mt-1 text-xs font-medium text-red-600">Warning: this cash price is below estimated generation cost after payment fees.</p>}
                           </div>;
                         })()}

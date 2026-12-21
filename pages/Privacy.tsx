@@ -65,7 +65,7 @@ export const Privacy = () => {
             </SubSection>
             <SubSection title="1.3 Payment Information">
               <p>
-                New purchases are temporarily unavailable while we change payment providers. For earlier purchases, we keep order identifiers, amounts, credit and subscription records needed to provide support and reconcile payments. The provider that processed the transaction handles payment-card details; we do not store your full card number.
+                For purchases, we keep order identifiers, amounts, credit and subscription records needed to deliver credits, provide support and reconcile payments. Creem processes new checkout payments and payment-card details; we do not store your full card number. Earlier purchases were processed by Dodo Payments.
               </p>
             </SubSection>
           </Section>
@@ -77,7 +77,7 @@ export const Privacy = () => {
               <li>Provide, operate, and maintain our AI video and image generation service</li>
               <li>Process generation requests, run template steps and deliver results</li>
               <li>Manage your account, credits, and subscription</li>
-              <li>Review earlier payments and refund requests with the provider that processed the transaction</li>
+              <li>Reconcile purchases and review refund requests with the provider that processed the transaction</li>
               <li>Communicate with you about your account, service updates, or support requests</li>
               <li>Improve our service, fix bugs, and develop new features</li>
               <li>Prevent misuse, fraud, and enforce our Terms of Service</li>
@@ -94,7 +94,7 @@ export const Privacy = () => {
             <p>We use the following third-party services to operate {companyName}:</p>
             <div className="space-y-3 mt-3">
               <div className="glass-panel rounded-xl p-4 border border-slate-200 dark:border-white/10">
-                <p><strong>Past payment provider</strong> — Earlier transactions were processed by Dodo Payments. New checkout is currently unavailable; we will update this notice before accepting payments through another provider.</p>
+                <p><strong>Payment providers</strong> — Creem processes new checkout payments and AI generation credits for eligible purchases. Earlier transactions were processed by Dodo Payments. Each provider handles payment details and related records under its own privacy policy.</p>
               </div>
               <div className="glass-panel rounded-xl p-4 border border-slate-200 dark:border-white/10">
                 <p><strong>Supabase</strong> — Authentication, database and storage services. <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">Supabase Privacy Policy</a></p>
