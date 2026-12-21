@@ -717,7 +717,9 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       return;
     }
     const video = values[GENERIC_VIDEO_SOURCE_CANDIDATE];
-    if (!(video instanceof File)) {
+    const isGenericVideo = selectedTemplateForModal.id === GENERIC_VIDEO_TEMPLATE_ID;
+    if (!isGenericVideo && !experienceDetail?.singleGenerationQuote) return;
+    if (isGenericVideo && !(video instanceof File)) {
       setExperienceError('Upload your original video before checkout.');
       return;
     }
@@ -725,13 +727,15 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     setExperienceError(null);
     try {
       await saveQuickUseGuestDraft(selectedTemplateForModal, values, { userId: user.id, requirePersistence: true });
-      const sourceSeconds = await readVideoDuration(video);
+      const checkoutRequest = isGenericVideo && video instanceof File
+        ? { kind: 'video', sourceSeconds: await readVideoDuration(video) }
+        : { kind: 'template_video', templateId: selectedTemplateForModal.id, versionId: experienceDetail?.versionId };
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error('Sign in before checkout.');
       const response = await fetch('/api/creem-billing', {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'video', sourceSeconds, requestId: crypto.randomUUID() }),
+        body: JSON.stringify({ ...checkoutRequest, requestId: crypto.randomUUID() }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Checkout is unavailable.');
@@ -1194,7 +1198,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             onClose={closeTemplateExperience}
             onUse={switchExperienceToUse}
             onGenerate={handleQuickUseGenerate}
-            onPayPerUse={creemCheckoutUiEnabled && selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID ? handleQuickUsePayPerUse : undefined}
+            onPayPerUse={creemCheckoutUiEnabled && (selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID || experienceDetail?.singleGenerationQuote) ? handleQuickUsePayPerUse : undefined}
             onBuyCredits={creemCheckoutUiEnabled ? handleQuickUseInsufficientCredits : undefined}
             paymentBusy={paymentBusy}
             onMinimize={closeTemplateExperience}

@@ -1,5 +1,7 @@
 import { genericVideoCashPriceCents } from './genericVideoTemplate.js';
-import { estimateSeedanceCredits } from './seedancePricing.js';
+import { estimateSeedanceCredits, priceSeedanceCredits, SEEDANCE_CREDITS } from './seedancePricing.js';
+import type { WorkflowStep } from '../workflows/types.js';
+import type { QuickUseDefinition } from '../workflows/quickUseTypes.js';
 
 /** Fixed one-time products for the 480p video-edit template.
  * Both checkout and generation must use this quote; never trust client totals.
@@ -23,4 +25,34 @@ export function quoteGenericVideo(sourceSeconds: number): SingleGenerationQuote 
     credits: estimateSeedanceCredits(billableSeconds, billableSeconds),
     priceCents: genericVideoCashPriceCents(billableSeconds),
   };
+}
+
+export function quotePublishedVideo(
+  templateId: string,
+  steps: WorkflowStep[],
+  definition: QuickUseDefinition | null,
+  assets: Array<{ id: string; asset_type: string; duration_seconds: number | null }>,
+): SingleGenerationQuote | null {
+  if (steps.length !== 1 || !definition) return null;
+  const [step] = steps;
+  if (step.capability !== 'video.seedance_reference' || (step.parameters.quality ?? '480p') !== '480p') return null;
+
+  const videos = step.inputs.filter((input) => input.assetType === 'video');
+  if (videos.length !== 1 || videos[0].slot !== 'source_video' || videos[0].source !== 'template_asset') return null;
+  const videoBlock = `quick-use:input:${encodeURIComponent(step.id)}:${encodeURIComponent(videos[0].slot)}`;
+  if (definition.blocks.some((block) => block.candidateId === videoBlock || block.candidateId.startsWith('quick-use:setting:'))) return null;
+
+  const asset = assets.find((item) => item.id === videos[0].templateAssetId && item.asset_type === 'video');
+  if (!asset) return null;
+  const legacyTemplate = templateId === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600';
+  const sourceSeconds = asset.duration_seconds ?? (legacyTemplate ? 6.04 : 0);
+  if (!Number.isFinite(sourceSeconds) || sourceSeconds < 4 || sourceSeconds > 15) return null;
+  const duration = Number(step.parameters.duration ?? 5);
+  if (!Number.isInteger(duration) || duration < 4 || duration > 15) return null;
+
+  const quote = quoteGenericVideo(sourceSeconds);
+  const baseCredits = legacyTemplate && duration === 5 && sourceSeconds <= 7
+    ? SEEDANCE_CREDITS : estimateSeedanceCredits(duration, sourceSeconds);
+  const requiredCredits = priceSeedanceCredits(baseCredits, step.parameters.priceAdjustmentCredits);
+  return requiredCredits <= quote.credits ? quote : null;
 }

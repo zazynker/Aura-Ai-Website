@@ -17,7 +17,6 @@ import type {
 import { DialogueEditor } from './DialogueEditor';
 import { QuickUseNumberControl } from './QuickUseNumberControl';
 import { estimateQuickUseCreditsDetailed } from '../../utils/quickUseCredits';
-import { suggestTemplateCashPriceCents } from '../../utils/seedancePricing';
 import { GENERIC_VIDEO_DURATION_CANDIDATE, GENERIC_VIDEO_IMAGE_CANDIDATES, GENERIC_VIDEO_PROMPT_CANDIDATE, GENERIC_VIDEO_SOURCE_CANDIDATE, GENERIC_VIDEO_TEMPLATE_ID } from '../../utils/genericVideoTemplate';
 import { quoteGenericVideo } from '../../utils/singleGenerationQuote';
 import { readVideoDuration } from '../../utils/videoDuration';
@@ -156,29 +155,13 @@ export const TemplateExperienceModal = ({
   const estimatedCredits = genericVideoQuote
     ? genericVideoQuote.credits
     : creditEstimate.total;
-  const fixedSeedanceStep = detail?.quickUseCreditSteps.length === 1
-    && detail.quickUseCreditSteps[0].capability === 'video.seedance_reference'
-    ? detail.quickUseCreditSteps[0] : null;
-  const hasVariableSeedanceInputs = Boolean(fixedSeedanceStep && (
-    definition?.blocks.some((block) => block.candidateId.startsWith('quick-use:setting:'))
-    || fixedSeedanceStep.seedanceVideoInputs?.some((input) =>
-      definition?.blocks.some((block) => block.candidateId === `quick-use:input:${encodeURIComponent(fixedSeedanceStep.id)}:${encodeURIComponent(input.slot)}`))
-  ));
-  const isLegacyDancingCats = detail?.id === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600'
-    && fixedSeedanceStep?.seedanceLegacyPrice === true && !hasVariableSeedanceInputs;
-  const configuredCashPriceCents = fixedSeedanceStep && !hasVariableSeedanceInputs
-    ? (isLegacyDancingCats ? 199 : Number(fixedSeedanceStep.parameters.cashPriceCents)) : 0;
-  const cashPriceCents = genericVideoQuote
-    ? genericVideoQuote.priceCents
-    : Number.isSafeInteger(configuredCashPriceCents) && configuredCashPriceCents >= 199
-    ? configuredCashPriceCents : suggestTemplateCashPriceCents(estimatedCredits);
-  const hasCashPrice = (!isGenericVideo || sourceVideoSeconds !== null)
-    && estimatedCredits <= 20000 && Number.isSafeInteger(cashPriceCents) && cashPriceCents >= 199 && cashPriceCents <= 100000;
+  const directQuote = genericVideoQuote ?? detail?.singleGenerationQuote;
+  const cashPriceCents = directQuote?.priceCents ?? 0;
   // The displayed balance is only a hint. The server must re-quote and recheck
   // the provider wallet before any checkout or generation is authorized.
   const needsCheckout = showCreditEstimate && estimatedCredits > 0
     && typeof availableCredits === 'number' && availableCredits < estimatedCredits;
-  const canPayPerUse = Boolean(onPayPerUse && hasCashPrice);
+  const canPayPerUse = Boolean(onPayPerUse && directQuote && directQuote.credits >= estimatedCredits);
   const balanceBlocked = estimatedCredits > 0 && (balancePending || Boolean(balanceError));
 
   useEffect(() => {
@@ -414,9 +397,9 @@ export const TemplateExperienceModal = ({
                   ? 'Free · Generate'
                   : needsCheckout
                     ? canPayPerUse
-                      ? `${estimatedCredits} credits · $${(cashPriceCents / 100).toFixed(2)} one-time`
+                      ? `Pay $${(cashPriceCents / 100).toFixed(2)} · ${directQuote?.billableSeconds}s video`
                       : onBuyCredits ? `Buy credits · ${estimatedCredits} needed` : `${estimatedCredits} credits needed`
-                    : `${estimatedCredits} credits · Generate${hasCashPrice ? ` ($${(cashPriceCents / 100).toFixed(2)} if needed)` : ''}`}
+                    : `${estimatedCredits} credits · Generate`}
             </Button>
             {balanceError && <p role="status" className="text-center text-xs text-amber-600 dark:text-amber-400">{balanceError}</p>}
             {needsCheckout && !canPayPerUse && !onBuyCredits && <p className="text-center text-xs text-amber-600 dark:text-amber-400">Credit purchases are currently unavailable.</p>}

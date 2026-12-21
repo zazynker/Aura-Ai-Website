@@ -2,7 +2,9 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { BillingProviderError, createCreemBillingProvider } from './_shared/creemBilling.js';
 import { ensureCreemGenerationWallet } from './_shared/creemWallet.js';
-import { quoteGenericVideo } from '../utils/singleGenerationQuote.js';
+import { quoteGenericVideo, quotePublishedVideo, type SingleGenerationQuote } from '../utils/singleGenerationQuote.js';
+import type { WorkflowDefinition } from '../workflows/types.js';
+import type { QuickUseDefinition } from '../workflows/quickUseTypes.js';
 import packCheckout from './_shared/creem-pack-checkout.js';
 import proCheckout from './_shared/creem-pro-checkout.js';
 import generationBalance from './_shared/creem-generation-balance.js';
@@ -31,7 +33,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   catch { return res.status(400).json({ error: 'Invalid request.' }); }
   if (body.kind === 'pack') return packCheckout(req, res);
   if (body.kind === 'pro') return proCheckout(req, res);
-  if (body.kind !== 'video') return res.status(400).json({ error: 'Invalid checkout type.' });
+  if (body.kind !== 'video' && body.kind !== 'template_video') return res.status(400).json({ error: 'Invalid checkout type.' });
   if (process.env.CREEM_CHECKOUT_ENABLED !== 'true') {
     return res.status(503).json({ error: 'One-time checkout is not available yet.' });
   }
@@ -54,9 +56,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)) {
     return res.status(400).json({ error: 'Invalid checkout request ID.' });
   }
-  let quote;
-  try { quote = quoteGenericVideo(seconds); }
-  catch { return res.status(400).json({ error: 'Original video must be 4–15 seconds.' }); }
+  let quote: SingleGenerationQuote | null;
+  if (body.kind === 'template_video') {
+    const { templateId, versionId } = body;
+    const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+    if (typeof templateId !== 'string' || typeof versionId !== 'string' || !uuid.test(templateId) || !uuid.test(versionId)) {
+      return res.status(400).json({ error: 'A published template version is required.' });
+    }
+    const { data: template, error: templateError } = await supabase.from('templates')
+      .select('current_version_id').eq('id', templateId).eq('status', 'published').maybeSingle();
+    if (templateError) return res.status(503).json({ error: 'The template price is temporarily unavailable.' });
+    if (template?.current_version_id !== versionId) {
+      return res.status(409).json({ error: 'This template has changed. Reopen it to get the current price.' });
+    }
+    const [{ data: version, error: versionError }, { data: assets, error: assetError }] = await Promise.all([
+      supabase.from('template_versions').select('workflow,quick_use_definition')
+        .eq('id', versionId).eq('template_id', templateId).eq('version_status', 'published').maybeSingle(),
+      supabase.from('template_assets').select('id,asset_type,duration_seconds')
+        .eq('template_id', templateId).eq('version_id', versionId),
+    ]);
+    if (versionError || assetError) return res.status(503).json({ error: 'The template price is temporarily unavailable.' });
+    quote = quotePublishedVideo(templateId, (version?.workflow as WorkflowDefinition | undefined)?.steps ?? [],
+      (version?.quick_use_definition as QuickUseDefinition | null) ?? null, assets ?? []);
+    if (!quote) return res.status(400).json({ error: 'This template uses credit packs for generation.' });
+  } else {
+    try { quote = quoteGenericVideo(seconds); }
+    catch { return res.status(400).json({ error: 'Original video must be 4–15 seconds.' }); }
+  }
   const productId = process.env[productEnvBySeconds[quote.billableSeconds]];
   if (!productId) return res.status(503).json({ error: 'This video length is not available for checkout yet.' });
   const provider = createCreemBillingProvider(key);

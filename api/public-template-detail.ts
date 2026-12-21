@@ -7,6 +7,8 @@ import {
   toQuickUsePresentationDefinition,
 } from '../workflows/quickUseCandidates.js';
 import { validateQuickUseDefinition } from '../workflows/quickUseValidators.js';
+import { quotePublishedVideo } from '../utils/singleGenerationQuote.js';
+import type { WorkflowStep as PublishedWorkflowStep } from '../workflows/types.js';
 
 export const config = { maxDuration: 30 };
 
@@ -390,6 +392,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         description: template.description || '',
         finalResult,
         steps: publicSteps,
+        singleGenerationQuote: quotePublishedVideo(template.id, steps as PublishedWorkflowStep[], quickUseDefinition, assets),
         quickUseCreditSteps: steps.map((step) => ({
           id: step.id,
           capability: step.capability,

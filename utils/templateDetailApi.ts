@@ -73,6 +73,7 @@ export interface RealTemplateDetail {
   finalResult: TemplateDetailResult;
   steps: TemplateDetailStep[];
   quickUseCreditSteps: TemplateQuickUseCreditStep[];
+  singleGenerationQuote?: import('./singleGenerationQuote').SingleGenerationQuote | null;
   quickUseDefinition: QuickUsePresentationDefinition | null;
   quickUseUnavailableReason?: string;
   quickUseExampleUrls: Record<string, string>;
