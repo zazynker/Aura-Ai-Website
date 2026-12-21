@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getSeedanceTask, SEEDANCE_ENDPOINT, seedanceResultUrl } from './_seedanceReference.js';
 import { createCreemBillingProvider } from './_shared/creemBilling.js';
 import { usableCreemKey } from './_shared/creemEnvironment.js';
+import { finishMediaGeneration } from './_shared/creemMediaCharge.js';
 
 type RequestBody = {
   requestId?: string;
@@ -163,7 +164,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const videoUrl = await fetchResultVideoUrl(endpoint, requestId, falKey, responseUrl, statusData);
 
       if (!videoUrl) {
-        const refund = await refundFailedGeneration(supabase, user.id, requestId);
+        const refund = await settleFalVideo(supabase, user.id, requestId, false);
         return res.status(200).json({
           status: 'FAILED',
           error: 'Generation failed. Your credits have been returned.',
@@ -171,7 +172,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
-      await supabase.rpc('complete_video_generation', { p_user_id: user.id, p_request_id: requestId });
+      await settleFalVideo(supabase, user.id, requestId, true);
 
       return res.status(200).json({
         status: 'COMPLETED',
@@ -199,7 +200,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               videoUrl: probeVideoUrl,
             });
 
-            await supabase.rpc('complete_video_generation', { p_user_id: user.id, p_request_id: requestId });
+            await settleFalVideo(supabase, user.id, requestId, true);
             return res.status(200).json({
               status: 'COMPLETED',
               videoUrl: probeVideoUrl,
@@ -222,7 +223,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (status === 'FAILED' || status === 'CANCELLED') {
-      const refund = await refundFailedGeneration(supabase, user.id, requestId);
+      const refund = await settleFalVideo(supabase, user.id, requestId, false);
       return res.status(200).json({
         status: 'FAILED',
         error: 'Generation failed. Your credits have been returned.',
@@ -248,7 +249,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ? await refundSeedanceGeneration(db, activeUserId, activeRequestId)
           : null;
         const legacyRefund = activeEndpoint === SEEDANCE_ENDPOINT
-          ? null : await refundFailedGeneration(db, activeUserId, activeRequestId);
+          ? null : await settleFalVideo(db, activeUserId, activeRequestId, false);
         if (refund && !refund.refunded) {
           return sendError(res, 503, 'REFUND_PENDING', 'Generation failed. Credit reversal is pending support review.');
         }
@@ -752,4 +753,12 @@ async function refundFailedGeneration(supabase: any, userId: string, requestId: 
   });
   if (error) console.error('[video-status] Credit refund failed:', { userId, requestId, error });
   return data;
+}
+
+async function settleFalVideo(supabase: any, userId: string, providerRequestId: string, success: boolean) {
+  const { data: charge, error } = await supabase.from('creem_media_debits')
+    .select('request_id').eq('provider_request_id', providerRequestId).eq('user_id', userId).maybeSingle();
+  if (error || !charge) throw new Error('SETTLEMENT_UNAVAILABLE');
+  const result = await finishMediaGeneration(supabase, userId, charge.request_id, success);
+  return { new_balance: result.balance };
 }

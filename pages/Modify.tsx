@@ -675,10 +675,6 @@ export const Modify = () => {
           inputImageCount: toolName === 'Replace' || modifyReferenceFile ? 2 : 1,
         })
       : estimateCredits(resolution, outputCount);
-    if (user.credits < estimatedCredits) { 
-      handleInsufficientCredits();
-      return; 
-    }
 
     // Save describe to history when generating with Replace tool
     if (toolName === 'Replace' && promptText.trim()) {
@@ -1090,10 +1086,6 @@ export const Modify = () => {
           quality: 'medium',
           inputImageCount: t2iReferenceCount,
         });
-    if (user.credits < estimatedCredits) { 
-      handleInsufficientCredits();
-      return; 
-    }
 
     if (!t2iPrompt.trim()) {
       addToast('error', 'Please enter a prompt');

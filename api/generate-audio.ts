@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { fal } from '@fal-ai/client';
 import { createClient } from '@supabase/supabase-js';
 import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
+import { chargeMediaGeneration, finishMediaGeneration } from './_shared/creemMediaCharge.js';
 import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability.js';
 
 export const config = { maxDuration: 300 };
@@ -160,22 +161,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .eq('id', user.id)
       .single();
     if (userError || !userData) throw new ApiError(500, 'USER_DATA_ERROR', 'Failed to verify user credits');
-    if (!userData.is_whitelisted && Number(userData.credits) < requiredCredits) {
-      throw new ApiError(402, 'INSUFFICIENT_CREDITS', 'Insufficient credits', {
-        required: requiredCredits,
-        available: Number(userData.credits) || 0,
-      });
-    }
-
-    try {
-      await screenGenerationIfConfigured(text, `${user.id}:audio:${body.templateRunId || 'direct'}:${body.templateStepId || crypto.randomUUID()}`);
-    } catch (error) {
-      const failure = moderationFailure(error);
-      throw new ApiError(503, failure.code, failure.message);
-    }
+    const chargeId = crypto.randomUUID();
+    const charge = await chargeMediaGeneration(supabase, user, {
+      requestId: chargeId, prompt: text, credits: requiredCredits, kind: 'audio',
+    });
 
     fal.config({ credentials: falKey });
-    const result = await fal.subscribe(ENDPOINT, {
+    let result;
+    try { result = await fal.subscribe(ENDPOINT, {
       input: {
         text,
         output_format: 'url',
@@ -199,28 +192,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }) as unknown as {
       requestId?: string;
       data?: { audio?: { url?: string }; duration_ms?: number };
-    };
+    }; } catch (error) {
+      await finishMediaGeneration(supabase, user.id, chargeId, false);
+      throw error;
+    }
 
     const audioUrl = result.data?.audio?.url;
     const requestId = result.requestId;
     if (!audioUrl || !requestId) {
+      await finishMediaGeneration(supabase, user.id, chargeId, false);
       throw new ApiError(502, 'INVALID_PROVIDER_RESPONSE', 'Audio provider returned no downloadable audio');
     }
 
-    const { data: deduction, error: deductionError } = await supabase.rpc(
-      'deduct_generation_credits',
-      {
-        p_user_id: user.id,
-        p_amount: requiredCredits,
-        p_request_id: requestId,
-        p_template_run_id: body.templateRunId || null,
-        p_template_step_id: body.templateStepId || null,
-        p_capability: body.templateCapability || 'audio.text_to_speech',
-      },
-    );
-    if (deductionError || !deduction?.success) {
-      throw new ApiError(500, 'CREDIT_DEDUCTION_FAILED', 'Audio was generated but credit settlement failed.', { requestId });
-    }
+    const deduction = await finishMediaGeneration(supabase, user.id, chargeId, true);
 
     return res.status(200).json({
       success: true,
@@ -229,10 +213,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       requestId,
       endpoint: ENDPOINT,
       creditsUsed: requiredCredits,
-      creditsDeducted: Number(deduction.credits_deducted) || 0,
-      eligiblePaidCredits: Number(deduction.eligible_paid_credits) || 0,
-      creditDeductionId: deduction.deduction_id,
-      newCredits: Number(deduction.new_balance ?? deduction.new_credits ?? userData.credits),
+      creditsDeducted: deduction.credits,
+      eligiblePaidCredits: deduction.credits,
+      creditDeductionId: deduction.debitId,
+      newCredits: deduction.balance,
     });
   } catch (error) {
     if (error instanceof ApiError) {

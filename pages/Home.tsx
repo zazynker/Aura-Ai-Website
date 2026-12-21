@@ -638,7 +638,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!user || selectedTemplateForModal?.id !== GENERIC_VIDEO_TEMPLATE_ID || !experienceMode) return;
+    if (!user || !experienceMode) return;
     let cancelled = false;
     const refresh = async () => {
       try {
@@ -758,14 +758,8 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       return;
     }
     if (!selectedTemplateForModal || !experienceDetail) return;
-    if (selectedTemplateForModal.id === GENERIC_VIDEO_TEMPLATE_ID
-      ? (creemCredits ?? 0) < estimatedCredits
-      : (!user.isWhitelisted && user.credits < estimatedCredits)) {
-      if (selectedTemplateForModal.id === GENERIC_VIDEO_TEMPLATE_ID) {
-        setExperienceError('Your generation credits have not arrived yet. Refresh your balance or complete the one-time checkout.');
-        return;
-      }
-      await handleQuickUseInsufficientCredits(values);
+    if ((creemCredits ?? 0) < estimatedCredits) {
+      setExperienceError('Insufficient Creem generation credits. Buy a credit pack and refresh your balance.');
       return;
     }
     setExperienceError(null);
@@ -1183,7 +1177,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             isAdmin={Boolean(user?.isAdmin)}
             initialValues={restoredQuickUseValues}
             showCreditEstimate={Boolean(user)}
-            availableCredits={selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID ? (creemCredits ?? 0) : CREEM_REVIEW_ONLY_VIDEO_EDIT ? undefined : user?.credits}
+            availableCredits={creemCredits ?? 0}
             execution={executionProgress}
             onClose={closeTemplateExperience}
             onUse={switchExperienceToUse}

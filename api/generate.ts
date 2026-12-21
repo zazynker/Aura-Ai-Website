@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { fal } from "@fal-ai/client";
 import { createClient } from "@supabase/supabase-js";
 import { moderationFailure, screenGenerationIfConfigured } from './_shared/screenGeneration.js';
+import { chargeMediaGeneration, finishMediaGeneration } from './_shared/creemMediaCharge.js';
 import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability.js';
 
 export const config = { maxDuration: 60 };
@@ -203,6 +204,22 @@ type GenerateRequestBody = {
   templateStepId?: string;
   templateCapability?: string;
 };
+
+async function settleImageCharge(supabase: any, userId: string, requestId: string) {
+  const result = await finishMediaGeneration(supabase, userId, requestId, true);
+  return { data: {
+    success: true, credits_deducted: result.credits, eligible_paid_credits: result.credits,
+    deduction_id: result.debitId, new_balance: result.balance,
+  }, error: null };
+}
+
+async function refundImageCharge(supabase: any, userId: string, requestId: string) {
+  await finishMediaGeneration(supabase, userId, requestId, false);
+}
+
+async function chargeImageGeneration(supabase: any, user: any, requestId: string, prompt: string, credits: number) {
+  await chargeMediaGeneration(supabase, user, { requestId, prompt, credits, kind: 'image' });
+}
 const emptyTokenBreakdown = (): TokenBreakdown => ({
   inputTokens: 0,
   outputTextTokens: 0,
@@ -715,6 +732,7 @@ async function finalizeFalPendingGeneration(
   }
 
   if (status === "FAILED" || status === "CANCELLED" || statusError) {
+    await refundImageCharge(supabase, userId, pending.clientRequestId);
     await deletePendingGeneration(supabase, userId, pending.clientRequestId);
     const contentPolicyFailure = isFalContentPolicyMessage(statusError);
     return {
@@ -766,17 +784,7 @@ async function finalizeFalPendingGeneration(
     const actualCostUsd = usageCostUsd ?? fallbackCostUsd;
     const creditsToDeduct = Math.max(1, Math.ceil(actualCostUsd * USD_TO_CREDITS));
 
-    const { data: deductResult, error: deductError } = await supabase.rpc(
-      "deduct_generation_credits",
-      {
-        p_user_id: userId,
-        p_amount: creditsToDeduct,
-        p_request_id: pending.clientRequestId,
-        p_template_run_id: pending.templateRunId || null,
-        p_template_step_id: pending.templateStepId || null,
-        p_capability: pending.templateCapability || null,
-      },
-    );
+    const { data: deductResult, error: deductError } = await settleImageCharge(supabase, userId, pending.clientRequestId);
     const deductionSucceeded =
       !deductError && deductResult && deductResult.success === true;
     if (!deductionSucceeded) {
@@ -809,7 +817,7 @@ async function finalizeFalPendingGeneration(
       tokensUsed: tokenBreakdown.totalTokens,
       tokenBreakdown,
       actualCostUsd,
-      creditsUsed: creditsToDeduct,
+      creditsUsed: Number(deductResult.credits_deducted) || creditsToDeduct,
       creditsDeducted: Number(deductResult.credits_deducted) || 0,
       eligiblePaidCredits: Number(deductResult.eligible_paid_credits) || 0,
       creditDeductionId: typeof deductResult.deduction_id === "string"
@@ -1118,6 +1126,7 @@ async function finalizeEvoLinkPendingGeneration(
     return { state: "pending", status: status.toUpperCase() };
   }
   if (status === "failed" || status === "cancelled" || status === "canceled") {
+    await refundImageCharge(supabase, userId, pending.clientRequestId);
     await deletePendingGeneration(supabase, userId, pending.clientRequestId);
     return {
       state: "failed",
@@ -1148,17 +1157,7 @@ async function finalizeEvoLinkPendingGeneration(
     );
     const actualCostUsd = estimateMjCostUsd(pending.quality);
     const creditsToDeduct = estimateMjCredits(pending.quality);
-    const { data: deductResult, error: deductError } = await supabase.rpc(
-      "deduct_generation_credits",
-      {
-        p_user_id: userId,
-        p_amount: creditsToDeduct,
-        p_request_id: pending.clientRequestId,
-        p_template_run_id: pending.templateRunId || null,
-        p_template_step_id: pending.templateStepId || null,
-        p_capability: pending.templateCapability || null,
-      },
-    );
+    const { data: deductResult, error: deductError } = await settleImageCharge(supabase, userId, pending.clientRequestId);
     const deductionSucceeded =
       !deductError && deductResult && deductResult.success === true;
     if (!deductionSucceeded) {
@@ -1184,7 +1183,7 @@ async function finalizeEvoLinkPendingGeneration(
       imageSize: pending.quality === "hd" ? "HD" : "Standard",
       tokensUsed: 0,
       actualCostUsd,
-      creditsUsed: creditsToDeduct,
+      creditsUsed: Number(deductResult.credits_deducted) || creditsToDeduct,
       creditsDeducted: Number(deductResult.credits_deducted) || 0,
       eligiblePaidCredits: Number(deductResult.eligible_paid_credits) || 0,
       creditDeductionId: typeof deductResult.deduction_id === "string"
@@ -1461,21 +1460,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // Whitelisted users bypass credit check
-  if (!userData.is_whitelisted && userData.credits < estimatedCredits) {
-    console.log(
-      `Insufficient credits: has ${userData.credits}, needs ~${estimatedCredits}`,
-    );
-    return res.status(402).json({
-      error: "Insufficient credits. Please purchase more credits to continue.",
-      code: "INSUFFICIENT_CREDITS",
-      required: estimatedCredits,
-      available: userData.credits,
-    });
-  }
-
-  console.log(
-    `Credit pre-check passed: has ${userData.credits}, estimated need ${estimatedCredits}, whitelisted: ${userData.is_whitelisted}`,
-  );
   // ============================================
 
   // Check only the provider key required for this request. FAL_KEY already
@@ -1524,12 +1508,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         error: `Prompt too long (max ${MAX_PROMPT_LENGTH} characters)`,
         code: "INVALID_INPUT",
       });
-    }
-    try {
-      await screenGenerationIfConfigured(prompt, `${user.id}:image:${requestId}`);
-    } catch (error) {
-      const failure = moderationFailure(error);
-      return res.status(503).json({ success: false, ...failure, error: failure.message, requestId });
     }
 
     // 验证 imageSize - 只允许指定值
@@ -1628,6 +1606,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         requestedImages: 4,
         referenceImageCount: normalizeReferenceUrls(body).length,
       });
+      await chargeImageGeneration(supabase, user, requestId, prompt, estimatedCredits);
       const evolinkTaskId = await submitEvoLinkMj(
         assembledPrompt,
         normalizedMjQuality,
@@ -1655,6 +1634,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         );
       } catch (pendingSaveError) {
         console.error("Unable to save EvoLink pending request:", pendingSaveError);
+        await refundImageCharge(supabase, user.id, requestId);
         return res.status(500).json({
           success: false,
           code: "PENDING_REQUEST_SAVE_FAILED",
@@ -1726,6 +1706,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         imageCount: validatedNumberOfImages,
         inputImageCount: falInputImageUrls.length,
       });
+      await chargeImageGeneration(supabase, user, requestId, prompt, estimatedCredits);
 
       let falJob: FalQueueSubmitResult;
       try {
@@ -1736,6 +1717,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         );
       } catch (error) {
         if (isFalUnprocessableError(error)) {
+          await refundImageCharge(supabase, user.id, requestId);
           const failure = falTerminalFailure(error);
           return res.status(failure.statusCode).json({
             success: false,
@@ -1777,6 +1759,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         );
       } catch (pendingSaveError) {
         console.error("Unable to save Fal pending request:", pendingSaveError);
+        await refundImageCharge(supabase, user.id, requestId);
         return res.status(500).json({
           success: false,
           code: "PENDING_REQUEST_SAVE_FAILED",
@@ -2004,6 +1987,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     };
 
+    await chargeImageGeneration(supabase, user, requestId, prompt, estimatedCredits);
     // Run generations and ensure we get the requested number
     // Use validatedNumberOfImages instead of numberOfImages
     const numToGenerate = validatedNumberOfImages;
@@ -2062,6 +2046,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log("Token breakdown:", totalTokenBreakdown);
 
     if (generatedImages.length === 0) {
+      await refundImageCharge(supabase, user.id, requestId);
       return res.status(500).json({
         success: false,
         error: "All generation attempts failed",
@@ -2084,6 +2069,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       );
     } catch (uploadError) {
       console.error("Generated image upload failed:", uploadError);
+      await refundImageCharge(supabase, user.id, requestId);
       return res.status(500).json({
         success: false,
         error:
@@ -2116,17 +2102,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // zero-charge audit row for whitelisted users. Template attribution is
     // locked here and cannot be supplied later by a client generation row.
     {
-      const { data: deductResult, error: deductError } = await supabase.rpc(
-        "deduct_generation_credits",
-        {
-          p_user_id: user.id,
-          p_amount: creditsToDeduct,
-          p_request_id: requestId,
-          p_template_run_id: body.templateRunId || null,
-          p_template_step_id: body.templateStepId || null,
-          p_capability: body.templateCapability || null,
-        },
-      );
+      const { data: deductResult, error: deductError } = await settleImageCharge(supabase, user.id, requestId);
 
       const deductionSucceeded =
         !deductError && deductResult && deductResult.success === true;
@@ -2189,7 +2165,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       tokensUsed: totalTokenBreakdown.totalTokens,
       tokenBreakdown: totalTokenBreakdown,
       actualCostUsd,
-      creditsUsed: creditsToDeduct,
+      creditsUsed: Number(deductResult.credits_deducted) || creditsToDeduct,
       creditsDeducted,
       eligiblePaidCredits,
       creditDeductionId,
@@ -2219,6 +2195,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json(responsePayload);
   } catch (err) {
     console.error("Generation exception:", err);
+    await refundImageCharge(supabase, user.id, requestId).catch(() => undefined);
     return res.status(500).json({
       error: "Generation failed",
       details: err instanceof Error ? err.message : "Unknown error",

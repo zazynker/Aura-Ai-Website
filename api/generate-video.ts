@@ -8,6 +8,7 @@ import { GENERIC_VIDEO_TEMPLATE_ID } from '../utils/genericVideoTemplate.js';
 import { quoteGenericVideo } from '../utils/singleGenerationQuote.js';
 import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability.js';
 import { usableCreemKey } from './_shared/creemEnvironment.js';
+import { chargeMediaGeneration, finishMediaGeneration } from './_shared/creemMediaCharge.js';
 
 type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference';
 type CharacterOrientation = 'video' | 'image';
@@ -168,9 +169,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           body.prompt, body.referenceInputs, supabaseUrl,
           body.duration,
         );
-        if (CREEM_REVIEW_ONLY_VIDEO_EDIT && prepared.templateId !== GENERIC_VIDEO_TEMPLATE_ID) {
-          return sendError(res, 503, 'FEATURE_PAUSED', 'This template is temporarily paused while billing is updated. No credits were charged.');
-        }
         const { data: existingJob } = await supabase.from('seedance_reference_jobs')
           .select('request_id')
           .eq('template_run_id', body.templateRunId)
@@ -178,21 +176,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .order('created_at', { ascending: false })
           .limit(1).maybeSingle();
         if (existingJob?.request_id) {
-          const isCreem = prepared.templateId === GENERIC_VIDEO_TEMPLATE_ID;
-          const { data: currentUser } = isCreem ? { data: null } : await supabase.from('users').select('credits').eq('id', user.id).maybeSingle();
           return res.status(200).json({
             success: true, requestId: existingJob.request_id, endpoint: SEEDANCE_ENDPOINT,
             mode, creditsUsed: prepared.credits, creditsDeducted: 0,
-            newCredits: isCreem ? undefined : Number(currentUser?.credits || 0), resumed: true,
+            newCredits: undefined, resumed: true,
           });
         }
         await checkRateLimit(supabase, user.id);
-        if (prepared.templateId === GENERIC_VIDEO_TEMPLATE_ID) {
+        {
           if (!user.email || !user.email_confirmed_at || !usableCreemKey(process.env.CREEM_API_KEY)) {
             throw new ApiError(503, 'CREEM_UNAVAILABLE', 'Generation credits are not available yet.');
           }
-          const quote = quoteGenericVideo(prepared.payload.duration);
-          if (quote.credits !== prepared.credits) {
+          const quote = prepared.templateId === GENERIC_VIDEO_TEMPLATE_ID
+            ? quoteGenericVideo(prepared.payload.duration) : null;
+          if (quote && quote.credits !== prepared.credits) {
             throw new ApiError(503, 'PRICE_MISMATCH', 'This video quote is unavailable. No credits were charged.');
           }
           const provider = createCreemBillingProvider(process.env.CREEM_API_KEY);
@@ -210,7 +207,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             throw new ApiError(503, failure.code, failure.message);
           }
           const { error: reserveError } = await supabase.from('creem_generation_debits').insert({
-            template_run_id: body.templateRunId, user_id: user.id, wallet_id: walletId,
+            template_run_id: body.templateRunId, template_step_id: body.templateStepId, user_id: user.id, wallet_id: walletId,
             credits: prepared.credits, status: 'pending',
           });
           if (reserveError) {
@@ -221,18 +218,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           let submittedRequestId: string | null = null;
           try {
             debitId = await provider.debit({
-              walletId, amount: prepared.credits, reference: `gen:${body.templateRunId}`,
-              idempotencyKey: `gen_${body.templateRunId}`, moderationId: moderation.id,
+              walletId, amount: prepared.credits, reference: `gen:${body.templateRunId}:${body.templateStepId}`,
+              idempotencyKey: `gen_${body.templateRunId}_${body.templateStepId}`, moderationId: moderation.id,
             });
             const { error: debitSaveError } = await supabase.from('creem_generation_debits').update({
               debit_id: debitId, status: 'debited', updated_at: new Date().toISOString(),
-            }).eq('template_run_id', body.templateRunId).eq('user_id', user.id);
+            }).eq('template_run_id', body.templateRunId).eq('template_step_id', body.templateStepId).eq('user_id', user.id);
             if (debitSaveError) throw debitSaveError;
             const requestId = await submitSeedanceJob(apiKey, prepared.payload);
             submittedRequestId = requestId;
             const { error: submitSaveError } = await supabase.from('creem_generation_debits').update({
               request_id: requestId, status: 'submitted', updated_at: new Date().toISOString(),
-            }).eq('template_run_id', body.templateRunId).eq('user_id', user.id);
+            }).eq('template_run_id', body.templateRunId).eq('template_step_id', body.templateStepId).eq('user_id', user.id);
             if (submitSaveError) throw submitSaveError;
             const { error: jobError } = await supabase.from('seedance_reference_jobs').insert({
               request_id: requestId, user_id: user.id, template_run_id: body.templateRunId,
@@ -256,7 +253,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               try {
                 await provider.reverse({ walletId, transactionId: debitId });
                 await supabase.from('creem_generation_debits').update({ status: 'reversed', updated_at: new Date().toISOString() })
-                  .eq('template_run_id', body.templateRunId).eq('user_id', user.id);
+                  .eq('template_run_id', body.templateRunId).eq('template_step_id', body.templateStepId).eq('user_id', user.id);
               } catch (reverseError) {
                 console.error('[generate-video] Creem reversal needs reconciliation:', reverseError);
                 throw new ApiError(503, 'REFUND_PENDING', 'Generation could not start. Support is reconciling the charged credits.');
@@ -267,46 +264,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             throw new ApiError(503, 'GENERATION_START_FAILED', 'Generation could not start. Please contact support if credits appear missing.');
           }
         }
-        const userData = await checkCredits(supabase, user.id, prepared.credits);
-        try {
-          await screenGenerationIfConfigured(prepared.payload.prompt, `${user.id}:video:${body.templateRunId}:${body.templateStepId}`);
-        } catch (error) {
-          const failure = moderationFailure(error);
-          return sendError(res, 503, failure.code, failure.message);
-        }
-        const requestId = await submitSeedanceJob(apiKey, prepared.payload);
-        const { data: deduction, error: deductError } = await supabase.rpc('deduct_generation_credits', {
-          p_user_id: user.id,
-          p_amount: prepared.credits,
-          p_request_id: requestId,
-          p_template_run_id: body.templateRunId,
-          p_template_step_id: body.templateStepId,
-          p_capability: body.templateCapability,
-        });
-        if (deductError || !deduction?.success) {
-          console.error('[generate-video] Seedance credit settlement failed:', deductError?.message);
-          throw new ApiError(500, 'CREDIT_DEDUCTION_FAILED', 'Video was submitted but credit settlement failed.', { requestId });
-        }
-        const { error: jobError } = await supabase.from('seedance_reference_jobs').insert({
-          request_id: requestId,
-          user_id: user.id,
-          template_run_id: body.templateRunId,
-        });
-        if (jobError) {
-          console.error('[generate-video] Could not register Seedance job:', jobError.message);
-          throw new ApiError(500, 'JOB_REGISTRATION_FAILED', 'Video was submitted but recovery registration failed.', { requestId });
-        }
-        return res.status(200).json({
-          success: true,
-          requestId,
-          endpoint: SEEDANCE_ENDPOINT,
-          mode,
-          creditsUsed: prepared.credits,
-          creditsDeducted: Number(deduction.credits_deducted) || 0,
-          eligiblePaidCredits: Number(deduction.eligible_paid_credits) || 0,
-          creditDeductionId: deduction.deduction_id,
-          newCredits: Number(deduction.new_balance ?? deduction.new_credits ?? userData.credits),
-        });
       } catch (error) {
         if (error instanceof ApiError) throw error;
         throw new ApiError(400, 'SEEDANCE_SUBMIT_FAILED', error instanceof Error ? error.message : 'Seedance generation could not start.');
@@ -320,18 +277,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const endpoint = getKlingEndpoint(mode, body);
     const requiredCredits = estimateVideoCredits(mode, body);
     await checkRateLimit(supabase, user.id);
-    const userData = await checkCredits(supabase, user.id, requiredCredits);
+    const userData = await checkCredits(supabase, user.id, 0);
     assertProAccess(mode, body, requestedOutputCount, userData);
     const payload = buildFalPayload(mode, body);
-    try {
-      await screenGenerationIfConfigured(
-        (typeof body.prompt === 'string' && body.prompt.trim()) ? body.prompt : `${mode} video generation with supplied reference media`,
-        `${user.id}:video:${body.templateRunId || 'direct'}:${body.templateStepId || crypto.randomUUID()}`,
-      );
-    } catch (error) {
-      const failure = moderationFailure(error);
-      return sendError(res, 503, failure.code, failure.message);
-    }
+    const chargeId = crypto.randomUUID();
+    const charge = await chargeMediaGeneration(supabase, user, {
+      requestId: chargeId, credits: requiredCredits, kind: 'video',
+      prompt: (typeof body.prompt === 'string' && body.prompt.trim()) ? body.prompt : `${mode} video generation with supplied reference media`,
+    });
 
     console.log('[generate-video] Submitting Fal job:', {
       mode,
@@ -345,39 +298,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       payloadKeys: Object.keys(payload),
     });
 
-    const falJob = await submitFalJob(endpoint, payload, falKey);
+    let falJob;
+    try {
+      falJob = await submitFalJob(endpoint, payload, falKey);
+    } catch (error) {
+      await finishMediaGeneration(supabase, user.id, chargeId, false);
+      throw error;
+    }
+    const { error: trackingError } = await supabase.from('creem_media_debits')
+      .update({ provider_request_id: falJob.requestId }).eq('request_id', chargeId);
+    if (trackingError) {
+      throw new ApiError(503, 'GENERATION_REGISTRATION_PENDING',
+        'Video was submitted but its billing record needs reconciliation.', { requestId: falJob.requestId });
+    }
 
-    let newCredits = userData.credits;
-    let creditsDeducted = 0;
+    let newCredits = charge.balance;
+    let creditsDeducted = requiredCredits;
     let eligiblePaidCredits = 0;
     let creditDeductionId: string | undefined;
-    {
-      const { data: deductResult, error: deductError } = await supabase.rpc('deduct_generation_credits', {
-        p_user_id: user.id,
-        p_amount: requiredCredits,
-        p_request_id: falJob.requestId,
-        p_template_run_id: body.templateRunId || null,
-        p_template_step_id: body.templateStepId || null,
-        p_capability: body.templateCapability || null,
-      });
-      if (deductError || !deductResult?.success) {
-        console.error('[generate-video] Credit settlement failed after Fal submission:', {
-          userId: user.id,
-          requestId: falJob.requestId,
-          deductError: deductError?.message,
-          deductCode: deductError?.code,
-          deductDetails: deductError?.details,
-          deductResult,
-        });
-        throw new ApiError(500, 'CREDIT_DEDUCTION_FAILED', 'Video was submitted but credit settlement failed.', { requestId: falJob.requestId });
-      }
-      creditsDeducted = Number(deductResult.credits_deducted) || 0;
-      eligiblePaidCredits = Number(deductResult.eligible_paid_credits) || 0;
-      creditDeductionId = typeof deductResult.deduction_id === 'string'
-        ? deductResult.deduction_id
-        : undefined;
-      newCredits = Number(deductResult.new_balance ?? deductResult.new_credits ?? newCredits);
-    }
+    creditDeductionId = charge.debitId;
 
     console.log('[generate-video] Fal request submitted:', {
       mode,
