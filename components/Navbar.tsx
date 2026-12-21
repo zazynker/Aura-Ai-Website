@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { User as UserIcon, LogOut, LayoutDashboard, CreditCard, Sparkles, Sun, Moon, Bell, Check, AlertCircle, Sparkles as SparklesOutline, Pencil, Menu, X, Blocks, LayoutTemplate } from 'lucide-react';
 import { Button } from './ui/Button';
 import { ProfileSettingsModal } from './ProfileSettingsModal';
+import { supabase } from '../utils/supabase';
 import {
   fetchMyNotifications,
   markAllNotificationsRead,
@@ -59,11 +60,52 @@ export const Navbar = () => {
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
+  const [creemBalance, setCreemBalance] = useState<{ userId: string; credits: number } | null>(null);
+  const userId = user?.id;
+  const creemCredits = creemBalance && creemBalance.userId === userId ? creemBalance.credits : null;
   
   const isHome = location.pathname === '/';
   const unreadCount = notifications.filter(n => !n.readAt).length;
 
   const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setCreemBalance(null);
+    if (!userId) return;
+    const controller = new AbortController();
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing || controller.signal.aborted || document.visibilityState === 'hidden') return;
+      refreshing = true;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user.id !== userId || !session.access_token) return;
+        const response = await fetch('/api/creem-billing', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (!controller.signal.aborted && Number.isSafeInteger(result.credits) && result.credits >= 0) {
+          setCreemBalance({ userId, credits: result.credits });
+        }
+      } catch {
+        // Retain the last confirmed balance until the next refresh.
+      } finally {
+        refreshing = false;
+      }
+    };
+    void refresh();
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    const interval = window.setInterval(refresh, 30_000);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(interval);
+    };
+  }, [userId]);
 
   useEffect(() => {
     setShowMobileMenu(false);
@@ -285,7 +327,7 @@ export const Navbar = () => {
 
               <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10">
                 <Sparkles className="w-3 h-3 text-yellow-500 dark:text-yellow-400" />
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{user.credits} Credits</span>
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{creemCredits === null ? '—' : creemCredits} Credits</span>
               </div>
               
               <div className="relative">

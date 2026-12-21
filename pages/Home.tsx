@@ -347,6 +347,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   const [restoredQuickUseValues, setRestoredQuickUseValues] = useState<QuickUseInputValues | null>(null);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [creemCredits, setCreemCredits] = useState<number | null>(null);
+  const [creemBalanceError, setCreemBalanceError] = useState<string | null>(null);
   const creemCheckoutUiEnabled = import.meta.env.VITE_CREEM_CHECKOUT_ENABLED === 'true';
   const quickUseSubmitRef = useRef(false);
 
@@ -643,18 +644,26 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     const refresh = async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
-        if (!session?.access_token) return;
+        if (!session?.access_token) throw new Error('Sign in again to check your generation credits.');
         const response = await fetch('/api/creem-billing', {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
-        if (!response.ok) return;
+        if (!response.ok) throw new Error(`Generation balance could not be checked (${response.status}).`);
         const result = await response.json();
-        if (!cancelled && Number.isSafeInteger(result.credits) && result.credits >= 0) setCreemCredits(result.credits);
+        if (!Number.isSafeInteger(result.credits) || result.credits < 0) throw new Error('Generation balance response was invalid.');
+        if (!cancelled) {
+          setCreemCredits(result.credits);
+          setCreemBalanceError(result.state === 'customer_missing'
+            ? 'This login email has no Creem customer in the configured environment.'
+            : result.state === 'wallet_missing'
+              ? 'This Creem customer has no generation wallet.' : null);
+        }
       } catch {
-        // Keep the last displayed balance; the next focus or poll can retry.
+        if (!cancelled) setCreemBalanceError('Could not load Creem generation credits. Refresh and try again.');
       }
     };
     setCreemCredits(null);
+    setCreemBalanceError(null);
     void refresh();
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refresh();
@@ -758,7 +767,11 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       return;
     }
     if (!selectedTemplateForModal || !experienceDetail) return;
-    if ((creemCredits ?? 0) < estimatedCredits) {
+    if (creemCredits === null || creemBalanceError) {
+      setExperienceError(creemBalanceError || 'Checking Creem generation credits. Please try again shortly.');
+      return;
+    }
+    if (creemCredits < estimatedCredits) {
       setExperienceError('Insufficient Creem generation credits. Buy a credit pack and refresh your balance.');
       return;
     }
@@ -1172,7 +1185,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             mode={experienceMode}
             detail={experienceDetail}
             loading={experienceLoading}
-            error={experienceError}
+            error={experienceError || creemBalanceError}
             generationAvailable={!CREEM_REVIEW_ONLY_VIDEO_EDIT || selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID}
             isAdmin={Boolean(user?.isAdmin)}
             initialValues={restoredQuickUseValues}
