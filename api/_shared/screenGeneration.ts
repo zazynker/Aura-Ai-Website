@@ -1,10 +1,11 @@
 import { createCreemComplianceProvider } from './creemCompliance.js';
 import { ModerationRejectedError, ModerationUnavailableError, requireApprovedPrompt, type ModerationResult } from './generationCompliance.js';
+import { usableCreemKey } from './creemEnvironment.js';
 
 /** Every generation path must fail closed when production moderation is unavailable. */
 export async function screenGenerationIfConfigured(prompt: string, externalId: string): Promise<ModerationResult> {
   const key = process.env.CREEM_API_KEY;
-  if (!key || key.startsWith('creem_test_')) throw new ModerationUnavailableError();
+  if (!usableCreemKey(key)) throw new ModerationUnavailableError();
   return requireApprovedPrompt(createCreemComplianceProvider(key), { prompt, externalId });
 }
 

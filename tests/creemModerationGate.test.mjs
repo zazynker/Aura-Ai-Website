@@ -13,7 +13,9 @@ test('moderation imports resolve in deployed Node functions', () => {
 
 test('generation fails closed without a live Creem key', async () => {
   const prior = process.env.CREEM_API_KEY;
+  const priorVercelEnv = process.env.VERCEL_ENV;
   try {
+    process.env.VERCEL_ENV = 'production';
     delete process.env.CREEM_API_KEY;
     await assert.rejects(() => screenGenerationIfConfigured('a safe landscape', 'user:gen:1'), /Content review is unavailable/);
     process.env.CREEM_API_KEY = 'creem_test_example';
@@ -21,6 +23,29 @@ test('generation fails closed without a live Creem key', async () => {
   } finally {
     if (prior === undefined) delete process.env.CREEM_API_KEY;
     else process.env.CREEM_API_KEY = prior;
+    if (priorVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = priorVercelEnv;
+  }
+});
+
+test('preview moderation uses only the Creem sandbox', async () => {
+  const priorKey = process.env.CREEM_API_KEY;
+  const priorVercelEnv = process.env.VERCEL_ENV;
+  const priorFetch = globalThis.fetch;
+  try {
+    process.env.CREEM_API_KEY = 'creem_test_example';
+    process.env.VERCEL_ENV = 'preview';
+    globalThis.fetch = async (url) => {
+      assert.equal(url, 'https://test-api.creem.io/v1/moderation/prompt');
+      return Response.json({ id: 'mod_preview', decision: 'allow' });
+    };
+    assert.equal((await screenGenerationIfConfigured('safe landscape', 'preview:1')).id, 'mod_preview');
+  } finally {
+    globalThis.fetch = priorFetch;
+    if (priorKey === undefined) delete process.env.CREEM_API_KEY;
+    else process.env.CREEM_API_KEY = priorKey;
+    if (priorVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = priorVercelEnv;
   }
 });
 

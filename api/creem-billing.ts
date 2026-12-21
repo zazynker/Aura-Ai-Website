@@ -6,6 +6,7 @@ import { quoteGenericVideo } from '../utils/singleGenerationQuote.js';
 import packCheckout from './_shared/creem-pack-checkout.js';
 import proCheckout from './_shared/creem-pro-checkout.js';
 import generationBalance from './_shared/creem-generation-balance.js';
+import { usableCreemKey } from './_shared/creemEnvironment.js';
 
 const productEnvBySeconds: Record<number, string> = {
   5: 'CREEM_PRODUCT_VIDEO_EDIT_5S',
@@ -37,7 +38,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = process.env.CREEM_API_KEY;
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key || key.startsWith('creem_test_') || !supabaseUrl || !serviceKey) {
+  if (!usableCreemKey(key) || !supabaseUrl || !serviceKey) {
     return res.status(503).json({ error: 'One-time checkout is not configured.' });
   }
   const token = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')

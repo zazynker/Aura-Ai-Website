@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { createCreemBillingProvider } from './creemBilling.js';
 import { findCreemGenerationWallet } from './creemWallet.js';
+import { usableCreemKey } from './creemEnvironment.js';
 
 /** Read-only balance for the AI generation wallet. Creem is the source of truth. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -9,7 +10,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = process.env.CREEM_API_KEY;
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key || key.startsWith('creem_test_') || !supabaseUrl || !serviceKey) {
+  if (!usableCreemKey(key) || !supabaseUrl || !serviceKey) {
     return res.status(503).json({ error: 'Generation balance is unavailable.' });
   }
   const token = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')

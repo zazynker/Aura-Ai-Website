@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { getSeedanceTask, SEEDANCE_ENDPOINT, seedanceResultUrl } from './_seedanceReference.js';
 import { createCreemBillingProvider } from './_shared/creemBilling.js';
+import { usableCreemKey } from './_shared/creemEnvironment.js';
 
 type RequestBody = {
   requestId?: string;
@@ -727,7 +728,7 @@ async function refundSeedanceGeneration(
     return { refunded: Boolean(legacy && legacy.success !== false), newBalance: Number(legacy?.new_balance) };
   }
   const key = process.env.CREEM_API_KEY;
-  if (!key || key.startsWith('creem_test_') || !debit.debit_id) return { refunded: false };
+  if (!usableCreemKey(key) || !debit.debit_id) return { refunded: false };
   const provider = createCreemBillingProvider(key);
   try {
     if (debit.status !== 'reversed') {

@@ -7,6 +7,7 @@ import { findCreemGenerationWallet } from './_shared/creemWallet.js';
 import { GENERIC_VIDEO_TEMPLATE_ID } from '../utils/genericVideoTemplate.js';
 import { quoteGenericVideo } from '../utils/singleGenerationQuote.js';
 import { CREEM_REVIEW_ONLY_VIDEO_EDIT } from '../utils/reviewAvailability.js';
+import { usableCreemKey } from './_shared/creemEnvironment.js';
 
 type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_reference';
 type CharacterOrientation = 'video' | 'image';
@@ -187,8 +188,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         await checkRateLimit(supabase, user.id);
         if (prepared.templateId === GENERIC_VIDEO_TEMPLATE_ID) {
-          if (!user.email || !user.email_confirmed_at || !process.env.CREEM_API_KEY
-            || process.env.CREEM_API_KEY.startsWith('creem_test_')) {
+          if (!user.email || !user.email_confirmed_at || !usableCreemKey(process.env.CREEM_API_KEY)) {
             throw new ApiError(503, 'CREEM_UNAVAILABLE', 'Generation credits are not available yet.');
           }
           const quote = quoteGenericVideo(prepared.payload.duration);

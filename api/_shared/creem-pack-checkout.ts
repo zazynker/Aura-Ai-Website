@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { BillingProviderError, createCreemBillingProvider } from './creemBilling.js';
 import { ensureCreemGenerationWallet } from './creemWallet.js';
 import { findCreditPackOffer } from '../../utils/creditPackOffers.js';
+import { usableCreemKey } from './creemEnvironment.js';
 
 /** A credit pack is a fixed, one-unit CREEM product. Credits are granted by CREEM after payment. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -13,7 +14,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = process.env.CREEM_API_KEY;
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key || key.startsWith('creem_test_') || !supabaseUrl || !serviceKey) {
+  if (!usableCreemKey(key) || !supabaseUrl || !serviceKey) {
     return res.status(503).json({ error: 'Credit packs are not configured.' });
   }
   const token = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')

@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { BillingProviderError, createCreemBillingProvider } from './creemBilling.js';
 import { ensureCreemGenerationWallet } from './creemWallet.js';
+import { usableCreemKey } from './creemEnvironment.js';
 
 const PRO_PRICE_CENTS = 2990;
 const PRO_MONTHLY_CREDITS = 3300;
@@ -16,7 +17,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const productId = process.env.CREEM_PRODUCT_PRO_MONTHLY;
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key || key.startsWith('creem_test_') || !productId || !supabaseUrl || !serviceKey) {
+  if (!usableCreemKey(key) || !productId || !supabaseUrl || !serviceKey) {
     return res.status(503).json({ error: 'Pro is not configured.' });
   }
   const token = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
