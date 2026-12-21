@@ -100,7 +100,7 @@ export const Pricing = () => {
 
     <div className="mx-auto mt-10 max-w-3xl text-center text-sm text-slate-600 dark:text-slate-400">
       <p>Only need one video? Open a template and see its exact one-time price before checkout. For the standard 480p video edit, prices range from <strong>$1.99 for 5s</strong> to <strong>$3.99 for 15s</strong>, based on the uploaded video length.</p>
-      <p className="mt-3">Purchases are not open yet. Final price and applicable tax appear at checkout. See our <Link className="text-purple-600 dark:text-purple-400" to="/credit-rules">Billing Policy</Link> and <Link className="text-purple-600 dark:text-purple-400" to="/terms">Terms</Link>.</p>
+      <p className="mt-3">{checkoutEnabled ? 'Final price and applicable tax appear at checkout.' : 'Purchases are not open yet. Final price and applicable tax appear at checkout.'} See our <Link className="text-purple-600 dark:text-purple-400" to="/credit-rules">Billing Policy</Link> and <Link className="text-purple-600 dark:text-purple-400" to="/terms">Terms</Link>.</p>
     </div>
   </main>
   );
