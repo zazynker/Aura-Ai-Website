@@ -75,6 +75,7 @@ interface TemplateExperienceModalProps {
   onPayPerUse?: (values: QuickUseInputValues, estimatedCredits: number) => void | Promise<void>;
   onBuyCredits?: (values: QuickUseInputValues) => void | Promise<void>;
   paymentBusy?: boolean;
+  confirmingPayment?: boolean;
 }
 
 export function validateQuickUseInputValues(
@@ -115,6 +116,7 @@ export const TemplateExperienceModal = ({
   onPayPerUse,
   onBuyCredits,
   paymentBusy = false,
+  confirmingPayment = false,
 }: TemplateExperienceModalProps) => {
   const [values, setValues] = useState<QuickUseInputValues>({});
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -163,6 +165,9 @@ export const TemplateExperienceModal = ({
     && typeof availableCredits === 'number' && availableCredits < estimatedCredits;
   const canPayPerUse = Boolean(onPayPerUse && directQuote && directQuote.credits >= estimatedCredits);
   const balanceBlocked = estimatedCredits > 0 && (balancePending || Boolean(balanceError));
+  const showCreditSummary = showCreditEstimate && estimatedCredits > 0
+    && typeof availableCredits === 'number' && !balanceBlocked;
+  const showSinglePurchase = showCreditSummary && canPayPerUse && directQuote;
 
   useEffect(() => {
     if (!definition) {
@@ -283,7 +288,7 @@ export const TemplateExperienceModal = ({
     onCancel?.();
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = (payOnce = false) => {
     if (!definition || balanceBlocked) return;
     if (isGenericVideo && sourceVideoSeconds === null) {
       setValidationError('Upload a valid 4–15 second original video first.');
@@ -296,9 +301,12 @@ export const TemplateExperienceModal = ({
     }
     setValidationError(null);
     if (paymentBusy) return;
-    if (needsCheckout) {
+    if (payOnce) {
       if (canPayPerUse) void onPayPerUse?.(values, estimatedCredits);
-      else void onBuyCredits?.(values);
+      return;
+    }
+    if (needsCheckout) {
+      void onBuyCredits?.(values);
       return;
     }
     const hasCachedAdminDemo = Boolean(detail?.id && cachedAdminDemos.get(detail.id)?.files.length);
@@ -380,11 +388,33 @@ export const TemplateExperienceModal = ({
                   : `${creditEstimate.reusedStepIds.length} unchanged ${creditEstimate.reusedStepIds.length === 1 ? 'shot is' : 'shots are'} reused for free.`}
               </p>
             )}
+            {showCreditSummary && (
+              <div className="space-y-1 text-center text-xs text-slate-600 dark:text-slate-300">
+                <p>Available: {availableCredits} credits · One generation uses {estimatedCredits} credits</p>
+                {showSinglePurchase ? (
+                  <p>One-time payment adds {showSinglePurchase.credits} credits. Generation starts automatically when you return after payment.</p>
+                ) : !needsCheckout && (
+                  <p>Uses credits already in your account. No additional payment.</p>
+                )}
+              </div>
+            )}
+            {confirmingPayment && <p role="status" className="text-center text-sm text-slate-600 dark:text-slate-300">Confirming payment and waiting for credits…</p>}
+            <div className={showSinglePurchase ? 'grid gap-2 sm:grid-cols-2' : undefined}>
+            {showSinglePurchase && (
+              <Button
+                variant={needsCheckout ? 'gradient' : 'secondary'}
+                className="w-full"
+                disabled={paymentBusy || !generationAvailable || !definition?.blocks.length}
+                onClick={() => handleGenerate(true)}
+              >
+                {`Pay $${(cashPriceCents / 100).toFixed(2)} for one generation`}
+              </Button>
+            )}
             <Button
               variant="gradient"
               size={isGenericVideo ? 'sm' : 'md'}
               className="w-full"
-              disabled={paymentBusy || balanceBlocked || (needsCheckout && !canPayPerUse && !onBuyCredits) || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
+              disabled={paymentBusy || balanceBlocked || (needsCheckout && !onBuyCredits) || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
               onClick={() => handleGenerate()}
             >
               {balancePending && estimatedCredits > 0
@@ -395,12 +425,12 @@ export const TemplateExperienceModal = ({
                 ? 'Generate'
                 : estimatedCredits === 0
                   ? 'Free · Generate'
-                  : needsCheckout
-                    ? canPayPerUse
-                      ? `Pay $${(cashPriceCents / 100).toFixed(2)} · ${directQuote?.billableSeconds}s video`
-                      : onBuyCredits ? `Buy credits · ${estimatedCredits} needed` : `${estimatedCredits} credits needed`
-                    : `${estimatedCredits} credits · Generate`}
+                  : `Pay with ${estimatedCredits} credits`}
             </Button>
+            </div>
+            {showCreditSummary && needsCheckout && onBuyCredits && (
+              <p className="text-center text-xs text-slate-500">Need more credits? The credits button opens Plans.</p>
+            )}
             {balanceError && <p role="status" className="text-center text-xs text-amber-600 dark:text-amber-400">{balanceError}</p>}
             {needsCheckout && !canPayPerUse && !onBuyCredits && <p className="text-center text-xs text-amber-600 dark:text-amber-400">Credit purchases are currently unavailable.</p>}
           </div>
@@ -535,7 +565,6 @@ export const TemplateExperienceModal = ({
       ) : detail && isExecuting ? (
         <div className="mx-auto max-w-3xl">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-purple-600">Generating with {detail.name}</div>
             <h2 className="mt-2 text-2xl font-bold text-slate-950 dark:text-white">
               {isAssembling ? 'Putting your video together' : 'Your workflow is running'}
             </h2>
@@ -546,7 +575,7 @@ export const TemplateExperienceModal = ({
               ? 'Joining your shots into one video...'
               : execution?.status === 'preparing'
                 ? 'Preparing your workflow...'
-                : `Running ${execution?.stepTitle || 'the current step'}...`}
+                : 'Generating…'}
           </p>
         </div>
       ) : detail && execution?.status === 'cancelled' ? (
@@ -655,7 +684,7 @@ export const TemplateExperienceModal = ({
       {adminDemoMinimized && typeof document !== 'undefined' && createPortal(
         <button type="button" onClick={() => setAdminDemoMinimized(false)} className="fixed bottom-5 right-5 z-[90] w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-white/50 bg-white/95 p-4 text-left shadow-2xl backdrop-blur-xl transition hover:-translate-y-0.5 dark:border-white/10 dark:bg-slate-900/95">
           <div className="flex items-center justify-between gap-3">
-            <div><div className="text-sm font-bold text-slate-950 dark:text-white">{adminDemoStage === 'result' ? 'Your result is ready' : 'Generating...'}</div><div className="mt-1 text-xs text-slate-500">{adminDemoStage === 'result' ? 'View Result' : detail?.steps[Math.max(0, adminDemoStep - 1)]?.featureName || 'Preparing workflow'}</div></div>
+            <div><div className="text-sm font-bold text-slate-950 dark:text-white">{adminDemoStage === 'result' ? 'Your result is ready' : 'Generating...'}</div>{adminDemoStage === 'result' && <div className="mt-1 text-xs text-slate-500">View Result</div>}</div>
             {adminDemoStage === 'result' ? <Check className="h-5 w-5 text-emerald-500" /> : <Loader2 className="h-5 w-5 animate-spin text-purple-500" />}
           </div>
         </button>,
@@ -756,10 +785,9 @@ const AdminQuickUseDemo = ({
     };
     return (
       <div className="mx-auto max-w-3xl py-2">
-        <div className="text-xs font-semibold uppercase tracking-wider text-purple-600">Generating with {detail.name}</div>
         <h2 className="mt-2 text-2xl font-bold text-slate-950 dark:text-white">Your workflow is running</h2>
         <ExecutionPipeline detail={detail} execution={progress} />
-        <p className="mt-8 text-center text-base font-medium text-slate-600 animate-pulse dark:text-slate-300">Running {progress.stepTitle || 'the current step'}...</p>
+        <p className="mt-8 text-center text-base font-medium text-slate-600 animate-pulse dark:text-slate-300">Generating…</p>
       </div>
     );
   }
@@ -871,7 +899,7 @@ const ExecutionPipeline = ({
   expectsFinalVideo?: boolean;
 }) => {
   const nodes = [
-    ...detail.steps.map((step, index) => ({ id: step.id, label: step.featureName, stepNumber: index + 1 })),
+    ...detail.steps.map((step, index) => ({ id: step.id, label: 'Generating', stepNumber: index + 1 })),
     {
       id: 'done',
       label: expectsFinalVideo ? 'Final video' : 'Done',

@@ -1,5 +1,6 @@
 /** Server-only contract. Checkout and generation code must not depend on a vendor SDK. */
 export interface BillingProvider {
+  isCompletedCheckout(checkoutId: string, userId: string, requestId: string): Promise<boolean>;
   createGenerationProduct(input: { name: string; sku: string; priceCents: number; credits: number }): Promise<string>;
   getGenerationProduct(productId: string, billingType?: 'onetime' | 'monthly'): Promise<{ id: string; priceCents: number; credits: number }>;
   createCustomer(input: { email: string; name?: string; externalId: string }): Promise<string>;

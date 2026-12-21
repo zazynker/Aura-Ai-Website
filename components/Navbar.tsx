@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { User as UserIcon, LogOut, LayoutDashboard, CreditCard, Sparkles, Sun, Moon, Bell, Check, AlertCircle, Sparkles as SparklesOutline, Pencil, Menu, X, Blocks, LayoutTemplate } from 'lucide-react';
 import { Button } from './ui/Button';
 import { ProfileSettingsModal } from './ProfileSettingsModal';
+import { BrandLogo } from './BrandLogo';
 import { supabase } from '../utils/supabase';
 import {
   fetchMyNotifications,
@@ -208,7 +209,7 @@ export const Navbar = () => {
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
         {/* Left - Logo */}
         <Link to="/" className="flex items-center gap-2 group">
-          <img src="/android-chrome-192x192.png" alt="Dogmilk AI logo" className="w-8 h-8 rounded-lg group-hover:scale-105 transition-transform" />
+          <BrandLogo className="h-8 w-8 rounded-lg object-contain group-hover:scale-105 transition-transform" />
           <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-transparent group-hover:bg-clip-text group-hover:bg-gradient-to-r group-hover:from-purple-400 group-hover:to-pink-400 transition-all">Dogmilk AI</span>
         </Link>
 

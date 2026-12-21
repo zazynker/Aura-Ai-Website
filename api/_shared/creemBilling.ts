@@ -45,6 +45,13 @@ export function createCreemBillingProvider(apiKey: string | undefined): BillingP
   }
 
   return {
+    async isCompletedCheckout(checkoutId: string, userId: string, requestId: string) {
+      const checkout = await request(`/v1/checkouts?checkout_id=${encodeURIComponent(checkoutId)}`);
+      const metadata = checkout.metadata as Record<string, unknown> | undefined;
+      return checkout.id === checkoutId && checkout.status === 'completed'
+        && checkout.request_id === `${userId}:${requestId}`
+        && metadata?.referenceId === userId;
+    },
     async createGenerationProduct({ name, sku, priceCents, credits }) {
       if (!/^[a-z0-9-]{5,80}$/.test(sku) || !name.trim() || name.length > 100
         || !Number.isSafeInteger(priceCents) || priceCents < 199 || priceCents > 100000) {

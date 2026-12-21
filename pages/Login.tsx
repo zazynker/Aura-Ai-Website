@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { Button } from '../components/ui/Button';
-import { Sparkles, ArrowRight, Mail } from 'lucide-react';
+import { ArrowRight, Mail } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 import { supabase } from '../utils/supabase';
 import { TurnstileCaptcha } from '../components/TurnstileCaptcha';
 import { env } from '../config/env';
@@ -295,24 +296,13 @@ export const Login = ({ isSignup = false }: { isSignup?: boolean }) => {
 
         <div className="w-full max-w-md glass-panel p-8 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl animate-in zoom-in-95 duration-500">
             <div className="text-center mb-8">
-                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-purple-500/30">
-                    <Sparkles className="w-6 h-6 text-white" />
-                </div>
+                <BrandLogo className="mx-auto mb-4 h-12 w-12 rounded-xl object-contain" />
                 <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">{isSignup ? 'Create Account' : 'Welcome Back'}</h2>
                 <p className="text-slate-600 dark:text-slate-400 text-sm">
                   {isTemplateContext
                     ? 'Create an account to unlock the full workflow and continue recreating this result.'
                     : 'Create AI Images & Videos. Share How They’re Made.'}
                 </p>
-            </div>
-
-            <div className="mb-6 rounded-2xl border border-purple-200 bg-purple-50 px-4 py-3 text-center dark:border-purple-800/50 dark:bg-purple-950/30">
-              <p className="font-semibold text-purple-900 dark:text-purple-100">
-                Browse templates for free
-              </p>
-              <p className="mt-1 text-xs text-purple-700 dark:text-purple-300">
-                No credit card required to create an account.
-              </p>
             </div>
 
             {/* Google Login Button - 放在表单前面，更醒目 */}

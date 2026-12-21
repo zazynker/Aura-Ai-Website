@@ -6,6 +6,7 @@ export interface QuickUseGuestDraft {
   values: QuickUseInputValues;
   savedAt: number;
   userId?: string;
+  checkout?: { id: string; requestId: string; versionId: string; credits: number };
 }
 
 const DATABASE_NAME = 'lazora-guest-drafts';
@@ -53,9 +54,9 @@ const runTransaction = async <T>(
 export const saveQuickUseGuestDraft = async (
   template: Template,
   values: QuickUseInputValues,
-  options: { userId?: string; requirePersistence?: boolean } = {},
+  options: { userId?: string; requirePersistence?: boolean; checkout?: QuickUseGuestDraft['checkout'] } = {},
 ): Promise<void> => {
-  const draft: QuickUseGuestDraft = { template, values, savedAt: Date.now(), userId: options.userId };
+  const draft: QuickUseGuestDraft = { template, values, savedAt: Date.now(), userId: options.userId, checkout: options.checkout };
   memoryDraft = draft;
   try {
     await runTransaction('readwrite', (store) => store.put(draft, DRAFT_KEY));
@@ -63,6 +64,23 @@ export const saveQuickUseGuestDraft = async (
     console.warn('Could not persist the Quick Use draft across login.', error);
     if (options.requirePersistence) throw new Error('Please allow browser storage before continuing. Your photo must be saved before checkout.');
   }
+};
+
+export const claimQuickUseCheckout = async (userId: string, checkoutId: string): Promise<boolean> => {
+  let claimed = false;
+  await runTransaction('readwrite', (store) => {
+    const request = store.get(DRAFT_KEY);
+    request.onsuccess = () => {
+      const draft = request.result as QuickUseGuestDraft | undefined;
+      if (!draft || draft.userId !== userId || draft.checkout?.id !== checkoutId) return;
+      const claimedDraft = { ...draft, checkout: undefined };
+      store.put(claimedDraft, DRAFT_KEY);
+      memoryDraft = claimedDraft;
+      claimed = true;
+    };
+    return request;
+  });
+  return claimed;
 };
 
 export const loadQuickUseGuestDraft = async (): Promise<QuickUseGuestDraft | null> => {

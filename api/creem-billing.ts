@@ -33,8 +33,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   catch { return res.status(400).json({ error: 'Invalid request.' }); }
   if (body.kind === 'pack') return packCheckout(req, res);
   if (body.kind === 'pro') return proCheckout(req, res);
-  if (body.kind !== 'video' && body.kind !== 'template_video') return res.status(400).json({ error: 'Invalid checkout type.' });
-  if (process.env.CREEM_CHECKOUT_ENABLED !== 'true') {
+  if (body.kind !== 'video' && body.kind !== 'template_video' && body.kind !== 'video_checkout_status') return res.status(400).json({ error: 'Invalid checkout type.' });
+  if (body.kind !== 'video_checkout_status' && process.env.CREEM_CHECKOUT_ENABLED !== 'true') {
     return res.status(503).json({ error: 'One-time checkout is not available yet.' });
   }
   const key = process.env.CREEM_API_KEY;
@@ -55,6 +55,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const requestId = body?.requestId;
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)) {
     return res.status(400).json({ error: 'Invalid checkout request ID.' });
+  }
+  const provider = createCreemBillingProvider(key);
+  if (body.kind === 'video_checkout_status') {
+    const { checkoutId } = body;
+    if (typeof checkoutId !== 'string' || !/^ch_[a-zA-Z0-9_-]{1,100}$/.test(checkoutId)) {
+      return res.status(400).json({ error: 'Invalid checkout ID.' });
+    }
+    try {
+      const completed = await provider.isCompletedCheckout(checkoutId, user.id, requestId);
+      return res.status(200).json({ completed });
+    } catch {
+      return res.status(503).json({ error: 'Payment confirmation is temporarily unavailable.' });
+    }
   }
   let quote: SingleGenerationQuote | null;
   if (body.kind === 'template_video') {
@@ -85,7 +98,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   const productId = process.env[productEnvBySeconds[quote.billableSeconds]];
   if (!productId) return res.status(503).json({ error: 'This video length is not available for checkout yet.' });
-  const provider = createCreemBillingProvider(key);
   try {
     const product = await provider.getGenerationProduct(productId);
     if (product.priceCents !== quote.priceCents || product.credits !== quote.credits) {

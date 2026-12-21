@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Heart, Share2, Crown, Plus, Check, Loader2, Workflow, Eye } from 'lucide-react';
+import { Heart, Share2, Crown, Plus, Check, Loader2, Workflow, Eye } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { Template } from '../types';
 import { Modal } from '../components/ui/Modal';
@@ -24,8 +24,10 @@ import { readVideoDuration } from '../utils/videoDuration';
 import { supabase } from '../utils/supabase';
 import {
   clearQuickUseGuestDraft,
+  claimQuickUseCheckout,
   loadQuickUseGuestDraft,
   saveQuickUseGuestDraft,
+  type QuickUseGuestDraft,
 } from '../utils/quickUseGuestDraft';
 import { trackAuthFunnelEvent } from '../utils/authFunnelAnalytics';
 
@@ -336,8 +338,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMoreTemplates, setHasMoreTemplates] = useState(true);
-  const [search, setSearch] = useState(browsing.searchQuery);
-  const [activeCategory, setActiveCategory] = useState(browsing.category);
   const [selectedTemplateForModal, setSelectedTemplateForModal] = useState<Template | null>(null);
   const [modalType, setModalType] = useState<'share' | 'collect' | 'upgrade' | 'auth' | null>(null);
   const [experienceMode, setExperienceMode] = useState<'view' | 'use' | null>(null);
@@ -348,6 +348,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [creemCredits, setCreemCredits] = useState<number | null>(null);
   const [creemBalanceError, setCreemBalanceError] = useState<string | null>(null);
+  const [returnedCheckout, setReturnedCheckout] = useState<QuickUseGuestDraft | null>(null);
   const creemCheckoutUiEnabled = import.meta.env.VITE_CREEM_CHECKOUT_ENABLED === 'true';
   const quickUseSubmitRef = useRef(false);
 
@@ -357,23 +358,11 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   const { run: activeRun } = useQuickUseRun();
   const executionProgress = activeRun?.progress ?? null;
 
-  // Tag Filter State
-  const [activeScene, setActiveScene] = useState<string>('All');
-  const [activeModel, setActiveModel] = useState<string>('All');
-  const [activeMood, setActiveMood] = useState<string>('All');
-  const [activeHoliday, setActiveHoliday] = useState<string>('All');
-  const [showFilters, setShowFilters] = useState(false);
-
   // Create Collection State inside Modal
   const [isCreatingCollection, setIsCreatingCollection] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
 
-  // Search Bar Interaction State
-  const [showSearchBar, setShowSearchBar] = useState(true);
-  const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [columnCount, setColumnCount] = useState(getHomeColumnCount);
-  const lastScrollY = useRef(0);
-  const searchContainerRef = useRef<HTMLDivElement>(null);
   const experienceRequestRef = useRef(0);
 
   // Claim the run while this modal is showing it, and hand it back on unmount —
@@ -382,13 +371,6 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     setQuickUseRunPresented(Boolean(experienceMode));
     return () => setQuickUseRunPresented(false);
   }, [experienceMode]);
-
-  // Filter Options
-  const categories = ['All', 'Cosmetic', 'Candle', 'Bath Body', 'Sports', 'Baby', 'Mens Care'];
-  const scenes = ['All', 'Studio', 'Outdoor', 'Lifestyle'];
-  const models = ['All', 'No Model', 'Hand Only', 'With Model'];
-  const moods = ['All', 'Minimal', 'Luxury', 'Fashion', 'Playful', 'Dark', 'Casual'];
-  const holidays = ['All', 'Christmas', 'Valentine', 'Halloween', 'Easter', "Mother's Day"];
 
   const mapTemplate = (row: Awaited<ReturnType<typeof fetchPublishedTemplates>>[number]): Template => {
     const isWorkflow = row.template_kind.startsWith('workflow_');
@@ -467,64 +449,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     };
   }, []);
 
-  // Scroll Handler for Search Bar Visibility
-  useEffect(() => {
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-
-      // Threshold to prevent jitter on small movements
-      if (Math.abs(currentScrollY - lastScrollY.current) < 5) return;
-
-      if (currentScrollY < 50) {
-        // Always show at the top
-        setShowSearchBar(true);
-      } else if (currentScrollY > lastScrollY.current && currentScrollY > 80) {
-        // Scrolling Down - Hide
-        setShowSearchBar(false);
-        setIsSearchFocused(false);
-
-        // Blur input if needed to prevent keyboard from sticking up
-        if (document.activeElement instanceof HTMLElement && searchContainerRef.current?.contains(document.activeElement)) {
-            document.activeElement.blur();
-        }
-      } else if (currentScrollY < lastScrollY.current) {
-        // Scrolling Up - Show
-        setShowSearchBar(true);
-      }
-
-      lastScrollY.current = currentScrollY;
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  // Click Outside to Collapse Categories
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
-        setIsSearchFocused(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // Filter Logic
-  const normalizedSearch = search.trim().toLowerCase();
-  const filteredTemplates = templates.filter(t => {
-    if (t.id === GENERIC_VIDEO_TEMPLATE_ID) return false;
-    const matchesSearch = t.name.toLowerCase().includes(normalizedSearch) || t.tags.some(tag => tag.toLowerCase().includes(normalizedSearch));
-    const matchesCategory = activeCategory === 'All' || t.category.includes(activeCategory);
-    const matchesScene = activeScene === 'All' || t.scene === activeScene;
-    const matchesModel = activeModel === 'All' || t.model === activeModel;
-    const matchesMood = activeMood === 'All' || (t.mood && t.mood.includes(activeMood));
-    const matchesHoliday = activeHoliday === 'All' || t.holiday === activeHoliday;
-    if (normalizedSearch) return matchesSearch;
-    if (t.isWorkflow) return true;
-    return matchesCategory && matchesScene && matchesModel && matchesMood && matchesHoliday;
-  });
+  const filteredTemplates = templates.filter((template) => template.id !== GENERIC_VIDEO_TEMPLATE_ID);
   const workflowTemplates = filteredTemplates
     .filter((template) => template.isWorkflow)
     .sort((left, right) => {
@@ -541,15 +466,10 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     return columns;
   }, [columnCount, standardTemplates, workflowTemplates]);
 
-  // Count active filters
-  const activeFilterCount = [activeScene, activeModel, activeMood, activeHoliday].filter(f => f !== 'All').length;
-
   const handleTemplateClick = (t: Template) => {
     if (!user) {
       saveBrowsingState({
         scrollY: window.scrollY,
-        searchQuery: search,
-        category: activeCategory,
         lastViewedTemplate: t.id,
       });
       onGuestTemplateClick?.();
@@ -563,7 +483,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       return;
     }
 
-    saveBrowsingState({ scrollY: window.scrollY, searchQuery: search, category: activeCategory, lastViewedTemplate: t.id });
+    saveBrowsingState({ scrollY: window.scrollY, lastViewedTemplate: t.id });
 
     if (t.isWorkflow) {
       navigate('/templates/' + (t.slug || t.id));
@@ -611,7 +531,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     dismissQuickUseRun();
     const requestId = experienceRequestRef.current + 1;
     experienceRequestRef.current = requestId;
-    saveBrowsingState({ scrollY: window.scrollY, searchQuery: search, category: activeCategory, lastViewedTemplate: template.id });
+    saveBrowsingState({ scrollY: window.scrollY, lastViewedTemplate: template.id });
     void import('../utils/templateDetailApi')
       .then(({ fetchPublicTemplateDetail }) => fetchPublicTemplateDetail(template.slug || template.id))
       .then((detail) => {
@@ -634,6 +554,9 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       if (cancelled || !draft || (draft.userId && draft.userId !== user.id)) return;
       trackAuthFunnelEvent('quick_use_restored', { entryContext: 'quick-use' });
       openTemplateExperience(draft.template, 'use', draft.values);
+      if (draft.checkout?.id === new URLSearchParams(window.location.search).get('checkout_id')) {
+        setReturnedCheckout(draft);
+      }
     });
     return () => { cancelled = true; };
   }, [user?.id]);
@@ -682,6 +605,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   // Closing no longer has to argue with a running generation: the dock picks it
   // up, so the user can close this and keep browsing without losing anything.
   const closeTemplateExperience = () => {
+    setReturnedCheckout(null);
     experienceRequestRef.current += 1;
     setExperienceMode(null);
     setExperienceDetail(null);
@@ -711,7 +635,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   };
 
   const handleQuickUsePayPerUse = async (values: QuickUseInputValues) => {
-    if (!user || !selectedTemplateForModal || paymentBusy) return;
+    if (!user || !selectedTemplateForModal || !experienceDetail || paymentBusy) return;
     if (CREEM_REVIEW_ONLY_VIDEO_EDIT && selectedTemplateForModal.id !== GENERIC_VIDEO_TEMPLATE_ID) {
       setExperienceError('This template is temporarily view-only while its billing is updated.');
       return;
@@ -726,7 +650,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     setPaymentBusy(true);
     setExperienceError(null);
     try {
-      await saveQuickUseGuestDraft(selectedTemplateForModal, values, { userId: user.id, requirePersistence: true });
+      const requestId = crypto.randomUUID();
       const checkoutRequest = isGenericVideo && video instanceof File
         ? { kind: 'video', sourceSeconds: await readVideoDuration(video) }
         : { kind: 'template_video', templateId: selectedTemplateForModal.id, versionId: experienceDetail?.versionId };
@@ -735,14 +659,21 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
       const response = await fetch('/api/creem-billing', {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...checkoutRequest, requestId: crypto.randomUUID() }),
+        body: JSON.stringify({ ...checkoutRequest, requestId }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Checkout is unavailable.');
+      if (typeof result.checkoutId !== 'string' || !Number.isSafeInteger(result.credits) || result.credits <= 0) {
+        throw new Error('The payment provider returned incomplete checkout details.');
+      }
       const checkoutUrl = new URL(result.checkoutUrl);
       if (checkoutUrl.protocol !== 'https:' || !checkoutUrl.hostname.endsWith('.creem.io')) {
         throw new Error('The payment provider returned an invalid checkout link.');
       }
+      await saveQuickUseGuestDraft(selectedTemplateForModal, values, {
+        userId: user.id, requirePersistence: true,
+        checkout: { id: result.checkoutId, requestId, versionId: experienceDetail.versionId, credits: result.credits },
+      });
       window.location.assign(checkoutUrl.toString());
     } catch (error) {
       setExperienceError(error instanceof Error ? error.message : 'Checkout is unavailable.');
@@ -816,6 +747,62 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
     }
   };
 
+  useEffect(() => {
+    const checkout = returnedCheckout?.checkout;
+    if (!checkout || !user || returnedCheckout.userId !== user.id || !experienceDetail || !experienceMode) return;
+    if (experienceDetail.id !== returnedCheckout.template.id || experienceDetail.versionId !== checkout.versionId) {
+      setReturnedCheckout(null);
+      return;
+    }
+    if (creemCredits === null || creemCredits < checkout.credits || creemBalanceError) return;
+
+    const controller = new AbortController();
+    let interval: number;
+    let checking = false;
+    const verifyAndStart = async () => {
+      if (checking || controller.signal.aborted) return;
+      checking = true;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session || session.user.id !== user.id || controller.signal.aborted) return;
+        const response = await fetch('/api/creem-billing', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind: 'video_checkout_status', checkoutId: checkout.id, requestId: checkout.requestId }),
+          signal: controller.signal,
+        });
+        if (!response.ok || (await response.json()).completed !== true || controller.signal.aborted) return;
+        if (!(await claimQuickUseCheckout(user.id, checkout.id))) {
+          setReturnedCheckout(null);
+          return;
+        }
+        if (controller.signal.aborted) return;
+        window.clearInterval(interval);
+        setReturnedCheckout(null);
+        void handleQuickUseGenerate(returnedCheckout.values, checkout.credits);
+      } catch (error) {
+        if (!controller.signal.aborted) console.warn('Could not confirm Quick Use payment:', error);
+      } finally {
+        checking = false;
+      }
+    };
+    interval = window.setInterval(verifyAndStart, 3000);
+    void verifyAndStart();
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
+  }, [returnedCheckout, user?.id, experienceDetail, experienceMode, creemCredits, creemBalanceError]);
+
+  useEffect(() => {
+    if (!returnedCheckout) return;
+    const timeout = window.setTimeout(() => {
+      setReturnedCheckout(null);
+      addToast('info', 'Automatic start is still waiting for payment confirmation. Refresh to retry, or use your credits once they appear.');
+    }, 90_000);
+    return () => window.clearTimeout(timeout);
+  }, [returnedCheckout]);
+
   const handleAction = (e: React.MouseEvent, type: 'share' | 'collect', t: Template) => {
     e.stopPropagation();
 
@@ -865,178 +852,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 transition-colors duration-300">
 
-      {/* Fixed Search Bar */}
-      <div
-        ref={searchContainerRef}
-        className={`fixed top-16 left-0 right-0 z-40 px-4 md:px-8 py-2.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/5 shadow-sm transition-transform duration-300 ease-out ${
-            showSearchBar ? 'translate-y-0' : '-translate-y-full'
-        }`}
-      >
-        <div className="max-w-4xl mx-auto flex flex-col items-center">
-          {/* Search Bar Input */}
-          <div className="relative w-full max-w-xl group z-50">
-            <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-              <Search className={`w-4 h-4 transition-colors ${isSearchFocused ? 'text-purple-500' : 'text-slate-400 dark:text-slate-500'}`} />
-            </div>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onFocus={() => setIsSearchFocused(true)}
-              placeholder="Search templates (e.g., 'minimal', 'perfume', 'flower')..."
-              className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 rounded-full py-2.5 pl-10 pr-6 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:bg-white dark:focus:bg-slate-800 transition-all shadow-inner"
-            />
-          </div>
-
-          {/* Categories - Expandable (Adjusted Height and Margin) */}
-          <div className={`w-full md:w-auto overflow-hidden transition-all duration-300 ease-in-out ${
-              isSearchFocused ? 'max-h-14 opacity-100 mt-2' : 'max-h-0 opacity-0 mt-0'
-          }`}>
-            <div className="flex gap-2 overflow-x-auto max-w-full pb-1 hide-scrollbar mask-linear-fade justify-start md:justify-center px-1">
-                {categories.map(cat => (
-                <button
-                    key={cat}
-                    onClick={() => setActiveCategory(cat)}
-                    onMouseDown={(e) => e.preventDefault()} // Prevent input blur when clicking buttons
-                    className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all border ${
-                    activeCategory === cat
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-md'
-                        : 'bg-transparent border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white hover:border-slate-200 dark:hover:border-white/10'
-                    }`}
-                >
-                    {cat}
-                </button>
-                ))}
-                {/* Filter Toggle Button */}
-                <button
-                    onClick={() => setShowFilters(!showFilters)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all border flex items-center gap-1.5 ${
-                      showFilters || activeFilterCount > 0
-                        ? 'bg-purple-600 text-white border-purple-600 shadow-md'
-                        : 'bg-transparent border-slate-300 dark:border-white/20 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
-                    }`}
-                >
-                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-                    </svg>
-                    Filters {activeFilterCount > 0 && `(${activeFilterCount})`}
-                </button>
-            </div>
-          </div>
-
-          {/* Advanced Filters Panel */}
-          <div className={`w-full overflow-hidden transition-all duration-300 ease-in-out ${
-              showFilters && isSearchFocused ? 'max-h-96 opacity-100 mt-3' : 'max-h-0 opacity-0 mt-0'
-          }`}>
-            <div className="bg-slate-100/80 dark:bg-slate-800/50 rounded-xl p-4 space-y-3">
-              {/* Scene */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 w-16">Scene:</span>
-                {scenes.map(s => (
-                  <button
-                    key={s}
-                    onClick={() => setActiveScene(s)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    className={`px-3 py-1 rounded-full text-xs transition-all ${
-                      activeScene === s
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-purple-100 dark:hover:bg-slate-600'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-
-              {/* Model */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 w-16">Model:</span>
-                {models.map(m => (
-                  <button
-                    key={m}
-                    onClick={() => setActiveModel(m)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    className={`px-3 py-1 rounded-full text-xs transition-all ${
-                      activeModel === m
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-purple-100 dark:hover:bg-slate-600'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-
-              {/* Mood */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 w-16">Mood:</span>
-                {moods.map(m => (
-                  <button
-                    key={m}
-                    onClick={() => setActiveMood(m)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    className={`px-3 py-1 rounded-full text-xs transition-all ${
-                      activeMood === m
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-purple-100 dark:hover:bg-slate-600'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-
-              {/* Holiday */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 w-16">Holiday:</span>
-                {holidays.map(h => (
-                  <button
-                    key={h}
-                    onClick={() => setActiveHoliday(h)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    className={`px-3 py-1 rounded-full text-xs transition-all ${
-                      activeHoliday === h
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-purple-100 dark:hover:bg-slate-600'
-                    }`}
-                  >
-                    {h}
-                  </button>
-                ))}
-              </div>
-
-              {/* Clear Filters */}
-              {activeFilterCount > 0 && (
-                <button
-                  onClick={() => {
-                    setActiveScene('All');
-                    setActiveModel('All');
-                    setActiveMood('All');
-                    setActiveHoliday('All');
-                  }}
-                  onMouseDown={(e) => e.preventDefault()}
-                  className="text-xs text-purple-600 dark:text-purple-400 hover:underline"
-                >
-                  Clear all filters
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content Area - Increased Padding Top */}
-      <div className="pt-44 px-4 md:px-8 pb-12">
-        <header className="max-w-[1600px] mx-auto mb-8">
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Dogmilk AI video templates
-          </h1>
-          <p className="mt-3 max-w-3xl text-sm md:text-base text-slate-600 dark:text-slate-300">
-            Create AI videos from your own images, video clips and ideas. Choose a guided template,
-            review its input requirements and estimated credit cost, then start a generation.
-          </p>
-        </header>
+      <div className="pt-20 px-4 md:px-8 pb-12">
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
@@ -1200,7 +1016,8 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
             onGenerate={handleQuickUseGenerate}
             onPayPerUse={creemCheckoutUiEnabled && (selectedTemplateForModal?.id === GENERIC_VIDEO_TEMPLATE_ID || experienceDetail?.singleGenerationQuote) ? handleQuickUsePayPerUse : undefined}
             onBuyCredits={creemCheckoutUiEnabled ? handleQuickUseInsufficientCredits : undefined}
-            paymentBusy={paymentBusy}
+            paymentBusy={paymentBusy || Boolean(returnedCheckout)}
+            confirmingPayment={Boolean(returnedCheckout)}
             onMinimize={closeTemplateExperience}
             onCancel={cancelQuickUseRun}
             onReset={dismissQuickUseRun}
