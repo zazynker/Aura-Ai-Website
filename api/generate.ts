@@ -207,10 +207,13 @@ type GenerateRequestBody = {
 
 async function settleImageCharge(supabase: any, userId: string, requestId: string) {
   const result = await finishMediaGeneration(supabase, userId, requestId, true);
-  return { data: {
-    success: true, credits_deducted: result.credits, eligible_paid_credits: result.credits,
-    deduction_id: result.debitId, new_balance: result.balance,
-  }, error: null };
+  return {
+    creditsUsed: Number(result.credits),
+    creditsDeducted: Number(result.credits),
+    eligiblePaidCredits: Number(result.credits),
+    creditDeductionId: result.debitId,
+    newCredits: result.balance,
+  };
 }
 
 async function refundImageCharge(supabase: any, userId: string, requestId: string) {
@@ -782,31 +785,7 @@ async function finalizeFalPendingGeneration(
       falImages,
     );
     const actualCostUsd = usageCostUsd ?? fallbackCostUsd;
-    const creditsToDeduct = Math.max(1, Math.ceil(actualCostUsd * USD_TO_CREDITS));
-
-    const { data: deductResult, error: deductError } = await settleImageCharge(supabase, userId, pending.clientRequestId);
-    const deductionSucceeded =
-      !deductError && deductResult && deductResult.success === true;
-    if (!deductionSucceeded) {
-      console.error("Fal image credit deduction failed:", {
-        requestId: pending.clientRequestId,
-        deductError: deductError?.message,
-        deductResult,
-        creditsToDeduct,
-      });
-      await deleteStoredGenerationArtifacts(supabase, userId, pending.clientRequestId);
-      await deletePendingGeneration(supabase, userId, pending.clientRequestId);
-      const insufficientCredits =
-        !deductError && deductResult?.error === "Insufficient credits";
-      return {
-        state: "failed",
-        statusCode: insufficientCredits ? 402 : 500,
-        code: insufficientCredits ? "INSUFFICIENT_CREDITS" : "CREDIT_DEDUCTION_FAILED",
-        error: insufficientCredits
-          ? "Your credit balance changed while the image was generating. No image was delivered."
-          : "Unable to charge credits. No image was delivered.",
-      };
-    }
+    const settlement = await settleImageCharge(supabase, userId, pending.clientRequestId);
 
     const responsePayload: StoredGenerationManifest = {
       success: true,
@@ -817,13 +796,7 @@ async function finalizeFalPendingGeneration(
       tokensUsed: tokenBreakdown.totalTokens,
       tokenBreakdown,
       actualCostUsd,
-      creditsUsed: Number(deductResult.credits_deducted) || creditsToDeduct,
-      creditsDeducted: Number(deductResult.credits_deducted) || 0,
-      eligiblePaidCredits: Number(deductResult.eligible_paid_credits) || 0,
-      creditDeductionId: typeof deductResult.deduction_id === "string"
-        ? deductResult.deduction_id
-        : undefined,
-      newCredits: Number(deductResult.new_balance ?? deductResult.new_credits ?? 0),
+      ...settlement,
       requestId: pending.clientRequestId,
       recovered: true,
       provider: pending.mode === "edit" ? "fal-gpt-image-2-edit" : "fal-gpt-image-2",
@@ -1156,24 +1129,7 @@ async function finalizeEvoLinkPendingGeneration(
       generatedImages,
     );
     const actualCostUsd = estimateMjCostUsd(pending.quality);
-    const creditsToDeduct = estimateMjCredits(pending.quality);
-    const { data: deductResult, error: deductError } = await settleImageCharge(supabase, userId, pending.clientRequestId);
-    const deductionSucceeded =
-      !deductError && deductResult && deductResult.success === true;
-    if (!deductionSucceeded) {
-      await deleteStoredGenerationArtifacts(supabase, userId, pending.clientRequestId);
-      await deletePendingGeneration(supabase, userId, pending.clientRequestId);
-      const insufficientCredits =
-        !deductError && deductResult?.error === "Insufficient credits";
-      return {
-        state: "failed",
-        statusCode: insufficientCredits ? 402 : 500,
-        code: insufficientCredits ? "INSUFFICIENT_CREDITS" : "CREDIT_DEDUCTION_FAILED",
-        error: insufficientCredits
-          ? "Your credit balance changed while Midjourney was generating. No image was delivered."
-          : "Unable to charge credits. No image was delivered.",
-      };
-    }
+    const settlement = await settleImageCharge(supabase, userId, pending.clientRequestId);
 
     const responsePayload: StoredGenerationManifest = {
       success: true,
@@ -1183,13 +1139,7 @@ async function finalizeEvoLinkPendingGeneration(
       imageSize: pending.quality === "hd" ? "HD" : "Standard",
       tokensUsed: 0,
       actualCostUsd,
-      creditsUsed: Number(deductResult.credits_deducted) || creditsToDeduct,
-      creditsDeducted: Number(deductResult.credits_deducted) || 0,
-      eligiblePaidCredits: Number(deductResult.eligible_paid_credits) || 0,
-      creditDeductionId: typeof deductResult.deduction_id === "string"
-        ? deductResult.deduction_id
-        : undefined,
-      newCredits: Number(deductResult.new_balance ?? deductResult.new_credits ?? 0),
+      ...settlement,
       requestId: pending.clientRequestId,
       recovered: true,
       provider: "evolink-mj-v8.1",
@@ -2084,77 +2034,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       imageCount: imageUrls.length,
     });
 
-    // ============================================
-    // Deduct credits only after every image is safely stored
-    // ============================================
     const actualCostUsd = calculateGeminiCostUsd(totalTokenBreakdown);
-    const creditsToDeduct = Math.max(
-      1,
-      Math.ceil(actualCostUsd * USD_TO_CREDITS),
-    );
-
-    let newCredits = userData.credits;
-    let creditsDeducted = 0;
-    let eligiblePaidCredits = 0;
-    let creditDeductionId: string | undefined;
-
-    // This server-owned settlement records the exact FIFO lots, including a
-    // zero-charge audit row for whitelisted users. Template attribution is
-    // locked here and cannot be supplied later by a client generation row.
-    {
-      const { data: deductResult, error: deductError } = await settleImageCharge(supabase, user.id, requestId);
-
-      const deductionSucceeded =
-        !deductError && deductResult && deductResult.success === true;
-
-      if (!deductionSucceeded) {
-        console.error("Credit deduction failed; generated files will not be delivered:", {
-          requestId,
-          deductError: deductError?.message,
-          deductResult,
-          creditsToDeduct,
-        });
-
-        const cleanupSucceeded = await deleteStoredGenerationArtifacts(
-          supabase,
-          user.id,
-          requestId,
-        );
-
-        if (!cleanupSucceeded) {
-          console.error("CRITICAL: unable to remove unpaid generated files", {
-            userId: user.id,
-            requestId,
-          });
-        }
-
-        const insufficientCredits =
-          !deductError && deductResult?.error === "Insufficient credits";
-
-        return res.status(insufficientCredits ? 402 : 500).json({
-          success: false,
-          code: insufficientCredits
-            ? "INSUFFICIENT_CREDITS"
-            : "CREDIT_DEDUCTION_FAILED",
-          error: insufficientCredits
-            ? "Your credit balance changed before checkout. No image was delivered."
-            : "Unable to charge credits. No image was delivered.",
-          creditsDeducted: 0,
-          requestId,
-        });
-      }
-
-      console.log("Credit deduction result:", deductResult);
-      creditsDeducted = Number(deductResult.credits_deducted) || 0;
-      eligiblePaidCredits = Number(deductResult.eligible_paid_credits) || 0;
-      creditDeductionId = typeof deductResult.deduction_id === "string"
-        ? deductResult.deduction_id
-        : undefined;
-      newCredits = Number(
-        deductResult.new_balance ?? deductResult.new_credits ?? newCredits,
-      );
-    }
-    // ============================================
+    const settlement = await settleImageCharge(supabase, user.id, requestId);
 
     const responsePayload: StoredGenerationManifest = {
       success: true,
@@ -2165,11 +2046,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       tokensUsed: totalTokenBreakdown.totalTokens,
       tokenBreakdown: totalTokenBreakdown,
       actualCostUsd,
-      creditsUsed: Number(deductResult.credits_deducted) || creditsToDeduct,
-      creditsDeducted,
-      eligiblePaidCredits,
-      creditDeductionId,
-      newCredits: newCredits,
+      ...settlement,
       requestId,
       recovered: false,
     };
@@ -2189,7 +2066,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log("Sending compact generation response:", {
       requestId,
       imageCount: imageUrls.length,
-      creditsDeducted,
+      creditsDeducted: settlement.creditsDeducted,
     });
 
     return res.status(200).json(responsePayload);
@@ -2331,47 +2208,6 @@ async function uploadGeneratedImages(
     }
     throw error;
   }
-}
-
-async function deleteStoredGenerationArtifacts(
-  supabase: any,
-  userId: string,
-  requestId: string,
-): Promise<boolean> {
-  const folder = getGeneratedRequestFolder(userId, requestId);
-  const { data, error: listError } = await supabase.storage
-    .from(GENERATED_IMAGES_BUCKET)
-    .list(folder, {
-      limit: MAX_IMAGES + 2,
-      sortBy: { column: "name", order: "asc" },
-    });
-
-  if (listError) {
-    console.error("Unable to list unpaid generated files for cleanup:", listError);
-    return false;
-  }
-
-  const paths = (data || [])
-    .map((item: any) => item?.name)
-    .filter((name: unknown): name is string => typeof name === "string" && name.length > 0)
-    .map((name: string) => `${folder}/${name}`);
-
-  if (paths.length === 0) return true;
-
-  const { error: removeError } = await supabase.storage
-    .from(GENERATED_IMAGES_BUCKET)
-    .remove(paths);
-
-  if (removeError) {
-    console.error("Unable to remove unpaid generated files:", removeError);
-    return false;
-  }
-
-  console.log("Removed unpaid generated files:", {
-    requestId,
-    fileCount: paths.length,
-  });
-  return true;
 }
 
 async function savePendingGeneration(
