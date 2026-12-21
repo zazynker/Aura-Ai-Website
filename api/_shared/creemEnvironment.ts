@@ -4,5 +4,9 @@
  */
 export function usableCreemKey(key: string | undefined): key is string {
   if (!key || !/^creem_(?:test_)?[A-Za-z0-9_-]+$/.test(key)) return false;
-  return !key.startsWith('creem_test_') || process.env.VERCEL_ENV === 'preview';
+  const isTestKey = key.startsWith('creem_test_');
+  if (process.env.VERCEL_ENV === 'production') return !isTestKey;
+  if (process.env.VERCEL_ENV === 'preview') return isTestKey;
+  // Local development and tests may target either environment explicitly.
+  return true;
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { screenGenerationIfConfigured } from '../api/_shared/screenGeneration.ts';
+import { usableCreemKey } from '../api/_shared/creemEnvironment.ts';
 
 test('moderation imports resolve in deployed Node functions', () => {
   const gate = readFileSync(new URL('../api/_shared/screenGeneration.ts', import.meta.url), 'utf8');
@@ -44,6 +45,21 @@ test('preview moderation uses only the Creem sandbox', async () => {
     globalThis.fetch = priorFetch;
     if (priorKey === undefined) delete process.env.CREEM_API_KEY;
     else process.env.CREEM_API_KEY = priorKey;
+    if (priorVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = priorVercelEnv;
+  }
+});
+
+test('preview deployments cannot use a live Creem key', () => {
+  const priorVercelEnv = process.env.VERCEL_ENV;
+  try {
+    process.env.VERCEL_ENV = 'preview';
+    assert.equal(usableCreemKey('creem_live_example'), false);
+    assert.equal(usableCreemKey('creem_test_example'), true);
+    process.env.VERCEL_ENV = 'production';
+    assert.equal(usableCreemKey('creem_live_example'), true);
+    assert.equal(usableCreemKey('creem_test_example'), false);
+  } finally {
     if (priorVercelEnv === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = priorVercelEnv;
   }
