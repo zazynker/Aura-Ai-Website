@@ -109,7 +109,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
       if (jobError || !job) return sendError(res, 404, 'JOB_NOT_FOUND', 'This video task does not belong to your account.');
-      if (job.video_url) return res.status(200).json({ status: 'COMPLETED', videoUrl: job.video_url });
+      if (job.video_url) {
+        const { error: settlementError } = await supabase.from('creem_generation_debits')
+          .update({ status: 'completed', updated_at: new Date().toISOString() })
+          .eq('request_id', requestId).eq('user_id', user.id).eq('status', 'submitted');
+        if (settlementError) {
+          console.error('[video-status] Seedance settlement update failed:', settlementError.code);
+          return sendError(res, 503, 'SETTLEMENT_UNAVAILABLE', 'Video is saved. Retry status to finish settlement.');
+        }
+        return res.status(200).json({ status: 'COMPLETED', videoUrl: job.video_url });
+      }
       const task = await getSeedanceTask(apiKey, requestId);
       const state = String(task.status || '').toLowerCase();
       if (state === 'failed' || state === 'cancelled' || state === 'canceled') {
@@ -139,8 +148,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const { error: updateError } = await supabase.from('seedance_reference_jobs').update({ video_url: videoUrl }).eq('request_id', requestId).eq('user_id', user.id);
       if (updateError) return sendError(res, 503, 'RESULT_SAVE_FAILED', 'Video is ready but could not be saved yet. Please retry shortly.');
-      await supabase.from('creem_generation_debits').update({ status: 'completed', updated_at: new Date().toISOString() })
+      const { error: settlementError } = await supabase.from('creem_generation_debits')
+        .update({ status: 'completed', updated_at: new Date().toISOString() })
         .eq('request_id', requestId).eq('user_id', user.id).eq('status', 'submitted');
+      if (settlementError) {
+        console.error('[video-status] Seedance settlement update failed:', settlementError.code);
+        return sendError(res, 503, 'SETTLEMENT_UNAVAILABLE', 'Video is saved. Retry status to finish settlement.');
+      }
       await supabase.rpc('complete_video_generation', { p_user_id: user.id, p_request_id: requestId });
       return res.status(200).json({ status: 'COMPLETED', videoUrl });
     }
