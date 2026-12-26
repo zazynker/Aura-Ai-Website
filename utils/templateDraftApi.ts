@@ -11,6 +11,7 @@ import {
   type BuilderResultOption,
 } from '../workflows/builderAdapter';
 import { supabase } from './supabase';
+import { validateTemplateCreemProduct } from './templateCreemApi';
 import {
   TEMPLATE_ASSETS_BUCKET,
   TEMPLATE_PREVIEWS_BUCKET,
@@ -1242,6 +1243,8 @@ export async function loadTemplateDraft(
               ? parameters.cashPriceMode === 'manual' ? 'manual' : 'auto' : undefined,
             cashPriceCents: feature === 'Seedance Reference to Video'
               ? readNumberParameter(parameters, 'cashPriceCents', 199) : undefined,
+            creemProductId: feature === 'Seedance Reference to Video' && typeof parameters.creemProductId === 'string'
+              ? parameters.creemProductId : undefined,
           }
         : undefined,
       imageParams: feature === 'Image Generation'
@@ -1411,6 +1414,9 @@ export async function submitTemplateForReview(
     }
   }
 
+  if (seedanceSteps.some((step) => step.parameters.creemProductId)) {
+    await validateTemplateCreemProduct(identity.templateId, identity.versionId);
+  }
   const { data, error } = await supabase.rpc('submit_template_for_review', {
     p_template_id: identity.templateId,
     p_version_id: identity.versionId,

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createCreemBillingProvider } from '../api/_shared/creemBilling.ts';
 import { quoteGenericVideo, quotePublishedVideo } from '../utils/singleGenerationQuote.ts';
+import { resolveQuickUseStepExecution } from '../workflows/quickUseReuse.ts';
 
 test('shared quote imports resolve in deployed Node functions', () => {
   const source = readFileSync(new URL('../utils/singleGenerationQuote.ts', import.meta.url), 'utf8');
@@ -43,6 +44,34 @@ test('Dancing Cats uses a dedicated $1.99 product covering all 123 credits', () 
   assert.equal(quotePublishedVideo(templateId, steps, {
     blocks: [{ candidateId: 'quick-use:input:seedance-reference:source_video' }],
   }, assets), null);
+});
+
+test('a fixed 12s Seedance template follows its selected product after repricing', () => {
+  const product = { id: 'prod_12s', priceCents: 339, credits: 267 };
+  const step = {
+    id: 'seedance', capability: 'video.seedance_reference',
+    parameters: { duration: 12, creemProductId: product.id, cashPriceCents: 339 },
+    inputs: [{ slot: 'source_video', source: 'template_asset', assetType: 'video', templateAssetId: 'source' }],
+  };
+  const definition = { blocks: [{ candidateId: 'quick-use:input:seedance:reference_image' }] };
+  const assets = [{ id: 'source', asset_type: 'video', duration_seconds: 11.6 }];
+  const quote = (candidate) => quotePublishedVideo('millionaire', [step], definition, assets, candidate);
+  assert.deepEqual(quote(product), { sku: product.id, billableSeconds: 12, priceCents: 339, credits: 267 });
+  assert.equal(quote({ ...product, credits: 266 }), null);
+  assert.equal(quote({ ...product, priceCents: 299 }), null);
+  const replacement = { ...product, id: 'prod_replacement', priceCents: 299 };
+  step.parameters = { ...step.parameters, creemProductId: replacement.id, cashPriceCents: 299 };
+  assert.equal(quote(product), null);
+  assert.equal(quote(replacement)?.priceCents, 299);
+});
+
+test('an untouched Seedance form still generates instead of returning its sample result', () => {
+  const step = { id: 'seedance', order: 1, capability: 'video.seedance_reference', inputs: [], output: { assetType: 'video' } };
+  const decisions = resolveQuickUseStepExecution({
+    workflow: { schemaVersion: 1, steps: [] }, definition: { blocks: [] }, steps: [step], values: {},
+    templateStepResults: { seedance: { url: 'https://example.com/sample.mp4', type: 'video' } },
+  });
+  assert.equal(decisions.get('seedance')?.mode, 'generate');
 });
 
 test('Creem one-time product grants moderated, positive generation credits', async () => {

@@ -62,6 +62,7 @@ export interface BuilderDraftStep {
     priceAdjustmentCredits?: number;
     cashPriceMode?: 'auto' | 'manual';
     cashPriceCents?: number;
+    creemProductId?: string;
   };
   imageParams?: {
     model: 'gpt-image-2' | 'mj-v8.1';
@@ -246,6 +247,7 @@ function buildParameters(
     parameters.priceAdjustmentCredits = step.videoParams?.priceAdjustmentCredits ?? 0;
     parameters.cashPriceMode = step.videoParams?.cashPriceMode ?? 'auto';
     parameters.cashPriceCents = step.videoParams?.cashPriceCents ?? 199;
+    if (step.videoParams?.creemProductId) parameters.creemProductId = step.videoParams.creemProductId;
     parameters.outputCount = 1;
   }
 

@@ -15,6 +15,7 @@ export type QuickUseStepExecutionMode = 'generate' | 'reuse';
 
 export type QuickUseStepExecutionReason =
   | 'reuse_disabled'
+  | 'generation_required'
   | 'user_modified'
   | 'upstream_regenerated'
   | 'no_template_result'
@@ -163,7 +164,8 @@ export function resolveQuickUseStepExecution(
     const templateResult = templateStepResults[step.id];
 
     let reason: QuickUseStepExecutionReason = 'unchanged';
-    if (modifiedStepIds.has(step.id)) reason = 'user_modified';
+    if (step.capability === 'video.seedance_reference') reason = 'generation_required';
+    else if (modifiedStepIds.has(step.id)) reason = 'user_modified';
     else if (upstreamRegenerated) reason = 'upstream_regenerated';
     else if (!templateResult?.url) reason = 'no_template_result';
     else if (templateResult.type !== step.output.assetType) reason = 'result_type_mismatch';

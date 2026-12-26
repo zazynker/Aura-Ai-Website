@@ -75,22 +75,10 @@ import {
 } from '../workflows/dialoguePrompt';
 import { AdminDialogueEditor } from '../components/template/AdminDialogueEditor';
 import { estimateSeedanceCredits, estimateSeedanceProviderCostUsd, priceSeedanceCredits, SEEDANCE_CREDITS, suggestSeedanceCashPriceCents, type SeedanceQuality } from '../utils/seedancePricing';
+import { fetchTemplateCreemProducts } from '../utils/templateCreemApi';
+import { DANCING_CATS_QUOTE, quoteGenericVideo, type TemplateCreemProduct } from '../utils/singleGenerationQuote';
 
 type WorkflowGeneration = Generation;
-
-const SeedanceCashPriceEditor = ({ cents, onCommit }: { cents: number; onCommit: (cents: number) => void }) => {
-  const [draft, setDraft] = useState((cents / 100).toFixed(2));
-  useEffect(() => setDraft((cents / 100).toFixed(2)), [cents]);
-  const commit = () => {
-    const next = Math.round(Number(draft) * 100);
-    if (Number.isSafeInteger(next) && next >= 199 && next <= 100000) onCommit(next);
-    else setDraft((cents / 100).toFixed(2));
-  };
-  return <input type="number" min="1.99" max="1000" step="0.01" value={draft}
-    onChange={(event) => setDraft(event.target.value)} onBlur={commit}
-    onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-    className="ml-2 w-24 rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800" />;
-};
 
 interface PromptVariableSelection {
   stepId: string;
@@ -513,6 +501,24 @@ export const TemplateBuilder = () => {
   }, [requestedTemplateId, user, addToast]);
 
   const activeStep = steps.find(s => s.id === activeStepId) || steps[0];
+  const [creemProducts, setCreemProducts] = useState<TemplateCreemProduct[]>([]);
+  const [creemProductsStatus, setCreemProductsStatus] = useState<'loading' | 'ready' | 'partial' | 'error'>('loading');
+  const shouldLoadCreemProducts = Boolean(user?.isAdmin && activeStep.feature === 'Seedance Reference to Video');
+  useEffect(() => {
+    if (!shouldLoadCreemProducts) return;
+    const controller = new AbortController();
+    setCreemProductsStatus('loading');
+    void fetchTemplateCreemProducts(controller.signal).then(({ products, partial }) => {
+      if (controller.signal.aborted) return;
+      setCreemProducts(products.sort((left, right) => left.priceCents - right.priceCents || left.credits - right.credits));
+      setCreemProductsStatus(partial ? 'partial' : 'ready');
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setCreemProducts([]);
+      setCreemProductsStatus('error');
+    });
+    return () => controller.abort();
+  }, [shouldLoadCreemProducts, user?.id]);
   const seedanceSourceMaterial = activeStep.feature === 'Seedance Reference to Video'
     ? activeStep.materials.find((material) => material.inputSlot === 'source_video') : undefined;
   const seedanceSourceSeconds = seedanceSourceMaterial?.url
@@ -3500,21 +3506,25 @@ export const TemplateBuilder = () => {
                       <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
                         <p>Upload the source video in Materials. Add image, video or audio reference cards as needed, then choose which ones users may replace below. The fixed opening clip belongs in Final timeline, not in the Seedance request.</p>
                         {(() => {
-                          const seconds = activeStep.materials
-                            .filter((material) => material.type === 'Video' && material.inputSlot?.match(/^(source_video|reference_video_\d+)$/))
-                            .reduce((sum, material) => sum + Number(persistedMaterials[material.id]?.durationSeconds || 0), 0);
+                          const seconds = seedanceReferenceSeconds;
                           if (seconds < 2) return <p className="font-medium text-amber-700">Save a draft with your reference video to see the credit estimate.</p>;
-                          const duration = Math.max(4, getImageToVideoDuration(activeStep.videoParams?.duration));
+                          const duration = seedanceSourceSeconds >= 4 && seedanceSourceSeconds <= 15
+                            ? Math.round(seedanceSourceSeconds) : Math.max(4, getImageToVideoDuration(activeStep.videoParams?.duration));
                           const quality = (activeStep.videoParams?.resolution || '480p') as SeedanceQuality;
                           const baseCredits = draftIdentity?.templateId === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600' && duration === 5 && quality === '480p' && seconds <= 7
                             ? SEEDANCE_CREDITS
                             : estimateSeedanceCredits(duration, seconds, quality);
                           const credits = priceSeedanceCredits(baseCredits, activeStep.videoParams?.priceAdjustmentCredits);
-                          const suggestedCashCents = suggestSeedanceCashPriceCents(credits);
-                          const cashCents = activeStep.videoParams?.cashPriceMode === 'manual'
-                            ? activeStep.videoParams.cashPriceCents || suggestedCashCents : suggestedCashCents;
+                          const selectedProductId = activeStep.videoParams?.creemProductId || '';
+                          const selectedProduct = creemProducts.find((product) => product.id === selectedProductId);
+                          const autoQuote = quality === '480p' && steps.length === 1 && seedanceSourceSeconds === seconds
+                            && seedanceSourceSeconds >= 4 && seedanceSourceSeconds <= 15
+                            ? draftIdentity?.templateId === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600' && credits === DANCING_CATS_QUOTE.credits && duration === 5 && seconds <= 7
+                              ? DANCING_CATS_QUOTE : quoteGenericVideo(seedanceSourceSeconds)
+                            : null;
+                          const cashCents = selectedProductId ? activeStep.videoParams?.cashPriceCents
+                            : autoQuote && autoQuote.credits >= credits ? autoQuote.priceCents : undefined;
                           const estimatedProviderUsd = estimateSeedanceProviderCostUsd(duration, seconds, quality);
-                          const estimatedNetUsd = cashCents / 100 * 0.95 - 0.50;
                           return <div className="rounded-lg bg-white px-3 py-2 text-slate-800 dark:bg-slate-900 dark:text-slate-100">
                             <label className="font-medium">Customer price for these settings (credits)
                               <input type="number" min="1" max={baseCredits + 10000} step="1" value={credits}
@@ -3526,16 +3536,28 @@ export const TemplateBuilder = () => {
                                 className="ml-2 w-24 rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-800" />
                             </label>
                             <p className="mt-1 text-[11px] text-slate-500">Automatic {baseCredits} {activeStep.videoParams?.priceAdjustmentCredits ? `${activeStep.videoParams.priceAdjustmentCredits > 0 ? '+' : ''}${activeStep.videoParams.priceAdjustmentCredits} manual adjustment` : '(no adjustment)'} · {seconds.toFixed(1)}s reference + {duration}s output · {quality}. Replacing the reference video changes the automatic duration and price. The fixed opening is not sent to Seedance.</p>
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
-                              <label className="text-xs font-medium">Cash price before tax for this template (USD)
-                                <SeedanceCashPriceEditor cents={cashCents}
-                                  onCommit={(cents) => updateImageToVideoSettings({ cashPriceMode: 'manual', cashPriceCents: cents })} />
-                              </label>
-                              <button type="button" onClick={() => updateImageToVideoSettings({ cashPriceMode: 'auto', cashPriceCents: suggestedCashCents })}
-                                className="rounded border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">Use suggested ${ (suggestedCashCents / 100).toFixed(2) }</button>
-                            </div>
-                            <p className="mt-1 text-[11px] text-slate-500">This custom template is not connected to checkout yet. Its cash price is a draft; publishing it does not create a Creem product or enable paid generation. Estimated EvoLink cost ${estimatedProviderUsd.toFixed(2)}.</p>
-                            {estimatedNetUsd < estimatedProviderUsd && <p className="mt-1 text-xs font-medium text-red-600">Warning: this cash price is below estimated generation cost after payment fees.</p>}
+                            {user?.isAdmin && <label className="mt-3 block text-xs font-medium">Creem product · one-time price before tax
+                              <select value={selectedProductId} onChange={(event) => {
+                                const product = creemProducts.find((item) => item.id === event.target.value);
+                                updateImageToVideoSettings(product
+                                  ? { creemProductId: product.id, cashPriceMode: 'manual', cashPriceCents: product.priceCents }
+                                  : { creemProductId: undefined, cashPriceMode: 'auto' });
+                              }} className="mt-1 block w-full rounded border border-slate-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800">
+                                <option value="">Automatic · {autoQuote && autoQuote.credits >= credits ? `$${(autoQuote.priceCents / 100).toFixed(2)} if configured` : 'credits only'}</option>
+                                {selectedProductId && !selectedProduct && <option value={selectedProductId}>Saved product · {cashCents ? `$${(cashCents / 100).toFixed(2)}` : selectedProductId}</option>}
+                                {creemProducts.map((product) => <option key={product.id} value={product.id} disabled={product.credits < credits}>
+                                  ${(product.priceCents / 100).toFixed(2)} · {product.credits} credits · {product.id}
+                                </option>)}
+                              </select>
+                            </label>}
+                            {user?.isAdmin && creemProductsStatus === 'loading' && <p className="mt-1 text-xs text-slate-500">Loading Creem products…</p>}
+                            {user?.isAdmin && ['error', 'partial'].includes(creemProductsStatus) && <p className="mt-1 text-xs text-amber-700">Some Creem products could not be loaded.</p>}
+                            {user?.isAdmin && creemProductsStatus === 'ready' && creemProducts.length === 0 && <p className="mt-1 text-xs text-slate-500">No active template products are configured.</p>}
+                            {selectedProduct && (selectedProduct.credits < credits || selectedProduct.priceCents !== cashCents || steps.length !== 1) && (
+                              <p className="mt-1 text-xs text-amber-700">Reselect a matching product before publishing. Checkout requires one fixed-video generation step and enough credits for the run.</p>
+                            )}
+                            <p className="mt-1 text-[11px] text-slate-500">Estimated EvoLink cost ${estimatedProviderUsd.toFixed(2)}.</p>
+                            {cashCents !== undefined && cashCents / 100 * 0.95 - 0.50 < estimatedProviderUsd && <p className="mt-1 text-xs font-medium text-red-600">Warning: this cash price is below estimated generation cost after payment fees.</p>}
                           </div>;
                         })()}
                       </div>

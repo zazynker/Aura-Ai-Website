@@ -9,6 +9,7 @@ import {
 import { validateQuickUseDefinition } from '../workflows/quickUseValidators.js';
 import { quotePublishedVideo } from '../utils/singleGenerationQuote.js';
 import type { WorkflowStep as PublishedWorkflowStep } from '../workflows/types.js';
+import { readTemplateCreemProduct, templateQuoteProductId } from './_shared/templateCreemProducts.js';
 
 export const config = { maxDuration: 30 };
 
@@ -376,6 +377,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       };
     });
 
+    const product = await readTemplateCreemProduct(steps[0]?.parameters?.creemProductId).catch(() => null);
+    const singleGenerationQuote = quotePublishedVideo(template.id, steps as PublishedWorkflowStep[], quickUseDefinition, assets, product);
     res.setHeader('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
     return res.status(200).json({
       success: true,
@@ -392,7 +395,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         description: template.description || '',
         finalResult,
         steps: publicSteps,
-        singleGenerationQuote: quotePublishedVideo(template.id, steps as PublishedWorkflowStep[], quickUseDefinition, assets),
+        singleGenerationQuote: singleGenerationQuote && templateQuoteProductId(singleGenerationQuote) ? singleGenerationQuote : null,
         quickUseCreditSteps: steps.map((step) => ({
           id: step.id,
           capability: step.capability,
@@ -405,7 +408,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ? (step.inputs || []).filter((input) => input.assetType === 'video' && input.slot).map((input) => ({
                 slot: input.slot!,
                 durationSeconds: input.templateAssetId
-                  ? Number(assets.find((asset) => asset.id === input.templateAssetId)?.duration_seconds || 0)
+                  ? Number(assets.find((asset) => asset.id === input.templateAssetId)?.duration_seconds
+                    ?? (template.id === '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600' ? 6.04 : 0))
                   : 0,
                 required: input.slot === 'source_video' || Boolean(quickUseDefinition?.blocks.some((block) =>
                   block.candidateId === `quick-use:input:${encodeURIComponent(step.id)}:${encodeURIComponent(input.slot)}` && block.required)),

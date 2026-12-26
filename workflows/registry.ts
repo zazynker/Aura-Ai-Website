@@ -491,6 +491,7 @@ export const WORKFLOW_CAPABILITIES: Record<
         defaultValue: 'auto', enumValues: ['auto', 'manual'] },
       { key: 'cashPriceCents', label: 'Cash price (USD cents)', type: 'number', required: false, editable: false,
         defaultValue: 199, min: 199, max: 100000, step: 1 },
+      { key: 'creemProductId', label: 'Creem product', type: 'string', required: false, editable: false, maxLength: 128 },
       { key: 'outputCount', label: 'Outputs', type: 'number', required: true, editable: false,
         defaultValue: 1, min: 1, max: 1 },
     ],

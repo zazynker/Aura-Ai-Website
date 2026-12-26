@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { fetchPublicProfiles } from './profileApi';
+import { validateTemplateCreemProduct } from './templateCreemApi';
 import { AdminUser, AdminStats, TemplateStats, UnusedTemplate } from '../types';
 
 // ============================================
@@ -699,6 +700,7 @@ export async function adminReviewTemplate(
   feedback?: string,
 ): Promise<{ success: boolean; error: string | null; alreadyProcessed?: boolean }> {
   try {
+    if (decision === 'approve') await validateTemplateCreemProduct(templateId, versionId);
     const { data, error } = await supabase.rpc('admin_review_template', {
       p_template_id: templateId,
       p_version_id: versionId,

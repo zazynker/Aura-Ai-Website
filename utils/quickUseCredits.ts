@@ -176,7 +176,7 @@ export const estimateQuickUseCreditsDetailed = (
     // still verifies the actual saved asset before it can reuse anything.
     const canReuse = reuseEnabled && step.hasTemplateResult !== false;
 
-    if (!canReuse || hasRequiredBlock || wasEdited || upstreamRegenerates) {
+    if (step.capability === 'video.seedance_reference' || !canReuse || hasRequiredBlock || wasEdited || upstreamRegenerates) {
       generating.add(step.id);
     }
   });

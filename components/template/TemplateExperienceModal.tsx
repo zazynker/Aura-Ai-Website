@@ -152,12 +152,11 @@ export const TemplateExperienceModal = ({
     }),
     [definition, detail?.quickUseCreditSteps, detail?.quickUseStepReuseEnabled, values],
   );
-  const genericVideoQuote = isGenericVideo && sourceVideoSeconds !== null
-    ? quoteGenericVideo(sourceVideoSeconds) : null;
-  const estimatedCredits = genericVideoQuote
-    ? genericVideoQuote.credits
-    : creditEstimate.total;
-  const directQuote = genericVideoQuote ?? detail?.singleGenerationQuote;
+  const directQuote = isGenericVideo
+    ? sourceVideoSeconds === null ? null : quoteGenericVideo(sourceVideoSeconds)
+    : detail?.singleGenerationQuote;
+  const awaitingSourceVideo = isGenericVideo && sourceVideoSeconds === null;
+  const estimatedCredits = isGenericVideo ? directQuote?.credits ?? 0 : creditEstimate.total;
   const cashPriceCents = directQuote?.priceCents ?? 0;
   // The displayed balance is only a hint. The server must re-quote and recheck
   // the provider wallet before any checkout or generation is authorized.
@@ -290,7 +289,7 @@ export const TemplateExperienceModal = ({
 
   const handleGenerate = (payOnce = false) => {
     if (!definition || balanceBlocked) return;
-    if (isGenericVideo && sourceVideoSeconds === null) {
+    if (awaitingSourceVideo) {
       setValidationError('Upload a valid 4–15 second original video first.');
       return;
     }
@@ -372,6 +371,9 @@ export const TemplateExperienceModal = ({
   const isBusy = isExecuting || (adminDemoOpen && adminDemoStage === 'running');
   const cachedAdminDemo = detail?.id ? cachedAdminDemos.get(detail.id) : undefined;
   const isAdminDemoArmed = isAdmin && (adminDemoFiles.length > 0 || Boolean(cachedAdminDemo?.files.length));
+  const generateDisabled = awaitingSourceVideo || paymentBusy || balanceBlocked
+    || (needsCheckout && !onBuyCredits) || (!generationAvailable && !isAdminDemoArmed)
+    || !definition?.blocks.length || isExecuting;
 
   const footer = detail && mode === 'use' && !adminDemoOpen && !loading && !error && !isExecuting && !execution
     ? (
@@ -381,7 +383,7 @@ export const TemplateExperienceModal = ({
                 You can preview and prepare this template. Generation is temporarily unavailable.
               </p>
             )}
-            {creditEstimate.reusedStepIds.length > 0 && (
+            {!awaitingSourceVideo && creditEstimate.reusedStepIds.length > 0 && (
               <p className="text-center text-xs text-slate-500">
                 {creditEstimate.generatedStepIds.length === 0
                   ? 'Nothing changed yet — this template delivers its own shots for free.'
@@ -400,39 +402,41 @@ export const TemplateExperienceModal = ({
             )}
             {confirmingPayment && <p role="status" className="text-center text-sm text-slate-600 dark:text-slate-300">Confirming payment and waiting for credits…</p>}
             <div className={showSinglePurchase ? 'grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : undefined}>
-            {showSinglePurchase && (
               <Button
-                variant={needsCheckout ? 'gradient' : 'secondary'}
+                variant={showSinglePurchase ? 'secondary' : 'gradient'}
                 size={isGenericVideo ? 'sm' : 'md'}
                 className="w-full"
-                disabled={paymentBusy || !generationAvailable || !definition?.blocks.length}
-                onClick={() => handleGenerate(true)}
+                disabled={generateDisabled}
+                onClick={() => handleGenerate()}
               >
-                {`Generate · $${(cashPriceCents / 100).toFixed(2)}`}
+                {isGenericVideo && generateDisabled
+                  ? 'Generate'
+                  : balancePending && estimatedCredits > 0
+                  ? 'Checking credits…'
+                  : !showCreditEstimate
+                  ? 'Generate'
+                  : estimatedCredits === 0
+                    ? 'Free · Generate'
+                    : needsCheckout && onBuyCredits
+                      ? 'Credit plans'
+                      : `Generate · ${estimatedCredits} credits`}
               </Button>
-            )}
-            {showSinglePurchase && <span className="text-center text-xs text-slate-500 dark:text-slate-400">or</span>}
-            <Button
-              variant="gradient"
-              size={isGenericVideo ? 'sm' : 'md'}
-              className="w-full"
-              disabled={paymentBusy || balanceBlocked || (needsCheckout && !onBuyCredits) || (!generationAvailable && !isAdminDemoArmed) || !definition?.blocks.length || isExecuting || (isGenericVideo && sourceVideoSeconds === null)}
-              onClick={() => handleGenerate()}
-            >
-              {balancePending && estimatedCredits > 0
-                ? 'Checking credits…'
-                : isGenericVideo && sourceVideoSeconds === null
-                ? 'Upload video to see price'
-                : !showCreditEstimate
-                ? 'Generate'
-                : estimatedCredits === 0
-                  ? 'Free · Generate'
-                  : needsCheckout && onBuyCredits
-                    ? 'Credit plans'
-                    : `Generate · ${estimatedCredits} credits`}
-            </Button>
+              {showSinglePurchase && (
+                <>
+                  <span className="text-center text-xs text-slate-500 dark:text-slate-400">or</span>
+                  <Button
+                    variant="gradient"
+                    size={isGenericVideo ? 'sm' : 'md'}
+                    className="w-full"
+                    disabled={paymentBusy || !generationAvailable || !definition?.blocks.length}
+                    onClick={() => handleGenerate(true)}
+                  >
+                    {`Generate · $${(cashPriceCents / 100).toFixed(2)}`}
+                  </Button>
+                </>
+              )}
             </div>
-            {balanceError && <p role="status" className="text-center text-xs text-amber-600 dark:text-amber-400">{balanceError}</p>}
+            {!awaitingSourceVideo && balanceError && <p role="status" className="text-center text-xs text-amber-600 dark:text-amber-400">{balanceError}</p>}
             {needsCheckout && !canPayPerUse && !onBuyCredits && <p className="text-center text-xs text-amber-600 dark:text-amber-400">Credit purchases are currently unavailable.</p>}
           </div>
       )
