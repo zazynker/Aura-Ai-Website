@@ -327,9 +327,10 @@ const TemplateCardItem: React.FC<{
 
 interface HomeProps {
   onGuestTemplateClick?: () => void;
+  backdrop?: boolean;
 }
 
-export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
+export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick, backdrop = false }) => {
   const navigate = useNavigate();
   const { browsing, saveBrowsingState, addToast, user, updateUser, collections, addToCollection, createCollection } = useStore();
 
@@ -431,7 +432,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
 
   // Restore scroll position
   useEffect(() => {
-    window.scrollTo(0, browsing.scrollY);
+    if (!backdrop) window.scrollTo(0, browsing.scrollY);
   }, []);
 
   useEffect(() => {
@@ -548,7 +549,7 @@ export const Home: React.FC<HomeProps> = ({ onGuestTemplateClick }) => {
   };
 
   useEffect(() => {
-    if (!user) return;
+    if (backdrop || !user) return;
     let cancelled = false;
     void loadQuickUseGuestDraft().then((draft) => {
       if (cancelled || !draft || (draft.userId && draft.userId !== user.id)) return;

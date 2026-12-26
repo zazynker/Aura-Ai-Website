@@ -7,7 +7,18 @@ export default defineConfig({
     port: 3000,
     host: '0.0.0.0',
   },
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'about-page',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url?.split('?')[0] === '/about') req.url = req.url.replace('/about', '/about/index.html');
+          next();
+        });
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),
@@ -15,6 +26,7 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      input: { main: path.resolve(__dirname, 'index.html'), about: path.resolve(__dirname, 'about/index.html') },
       output: {
         manualChunks: {
           // React 核心
