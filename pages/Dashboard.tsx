@@ -238,11 +238,15 @@ useEffect(() => {
   }, [activeTab, hasMoreGenerations, loadingGenerations, loadMoreGenerations]);
 
   // Refresh generations when switching to history tab
-useEffect(() => {
-  if (activeTab === 'history' && generations.length === 0 && !loadingGenerations) {
-    refreshGenerations();
-  }
-}, [activeTab, loadingGenerations]);
+  useEffect(() => {
+    if (activeTab !== 'history') return;
+    void refreshGenerations();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshGenerations();
+    };
+    window.addEventListener('focus', refreshWhenVisible);
+    return () => window.removeEventListener('focus', refreshWhenVisible);
+  }, [activeTab, refreshGenerations]);
 
   // Overview Data (Sorted by newest)
   const recentGenerations = useMemo(() => {
@@ -641,6 +645,9 @@ useEffect(() => {
 
         {activeTab === 'history' && (
           <div className="space-y-6 animate-in fade-in">
+             <p className="text-sm text-slate-600 dark:text-slate-300">
+               Videos stay in History for 3 days. Download any videos you want to keep.
+             </p>
              {/* Filter and Search Bar */}
              <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
                 {/* Source Filter Buttons */}

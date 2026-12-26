@@ -14,6 +14,7 @@ type VideoMode = 'image_to_video' | 'motion_control' | 'lip_sync' | 'seedance_re
 type CharacterOrientation = 'video' | 'image';
 
 type RequestBody = {
+  resultChoices?: Record<string, string>;
   mode?: VideoMode;
   prompt?: string;
   startImageUrl?: string;
@@ -209,6 +210,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const { error: reserveError } = await supabase.from('creem_generation_debits').insert({
             template_run_id: body.templateRunId, template_step_id: body.templateStepId, user_id: user.id, wallet_id: walletId,
             credits: prepared.credits, status: 'pending',
+            delivery_result_choices: Object.fromEntries(Object.entries(body.resultChoices || {}).slice(0, 40)
+              .filter(([key, value]) => key.length <= 128 && typeof value === 'string' && value.length <= 128)),
           });
           if (reserveError) {
             if (reserveError.code === '23505') throw new ApiError(409, 'RUN_IN_PROGRESS', 'This generation was already started. Please refresh its status.');

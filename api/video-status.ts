@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getSeedanceTask, SEEDANCE_ENDPOINT, seedanceResultUrl } from './_seedanceReference.js';
 import { createCreemBillingProvider } from './_shared/creemBilling.js';
 import { usableCreemKey } from './_shared/creemEnvironment.js';
@@ -87,76 +87,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const endpoint = validateEndpoint(body.endpoint);
     activeEndpoint = endpoint;
     if (endpoint === SEEDANCE_ENDPOINT) {
-      const apiKey = process.env.EVOLINK_API_KEY;
-      if (!apiKey) return sendError(res, 500, 'CONFIG_ERROR', 'Seedance service is not configured');
-      let { data: job, error: jobError } = await supabase.from('seedance_reference_jobs')
-        .select('request_id,video_url')
-        .eq('request_id', requestId)
-        .eq('user_id', user.id)
-        .maybeSingle();
-      if (!job && !jobError) {
-        // A model submission may succeed while registration briefly fails. Recover only
-        // from a debit already tied to this authenticated user and request ID.
-        const { data: debit } = await supabase.from('creem_generation_debits')
-          .select('template_run_id').eq('request_id', requestId).eq('user_id', user.id)
-          .eq('status', 'submitted').maybeSingle();
-        if (debit) {
-          const { error: recoveryError } = await supabase.from('seedance_reference_jobs').upsert({
-            request_id: requestId, user_id: user.id, template_run_id: debit.template_run_id,
-          }, { onConflict: 'request_id', ignoreDuplicates: true });
-          if (recoveryError) return sendError(res, 503, 'JOB_REGISTRATION_PENDING', 'Video was submitted. Please retry its status shortly.');
-          job = { request_id: requestId, video_url: null };
-        }
-      }
-      if (jobError || !job) return sendError(res, 404, 'JOB_NOT_FOUND', 'This video task does not belong to your account.');
-      if (job.video_url) {
-        const { error: settlementError } = await supabase.from('creem_generation_debits')
-          .update({ status: 'completed', updated_at: new Date().toISOString() })
-          .eq('request_id', requestId).eq('user_id', user.id).eq('status', 'submitted');
-        if (settlementError) {
-          console.error('[video-status] Seedance settlement update failed:', settlementError.code);
-          return sendError(res, 503, 'SETTLEMENT_UNAVAILABLE', 'Video is saved. Retry status to finish settlement.');
-        }
-        return res.status(200).json({ status: 'COMPLETED', videoUrl: job.video_url });
-      }
-      const task = await getSeedanceTask(apiKey, requestId);
-      const state = String(task.status || '').toLowerCase();
-      if (state === 'failed' || state === 'cancelled' || state === 'canceled') {
-        const refund = await refundSeedanceGeneration(supabase, user.id, requestId);
-        if (!refund.refunded) return sendError(res, 503, 'REFUND_PENDING', 'Generation failed. Credit reversal is pending support review.');
-        return res.status(200).json({ status: 'FAILED', error: 'Generation failed. Your credits have been returned.', creditsRefunded: true, newCredits: refund.newBalance });
-      }
-      if (state !== 'completed') return res.status(200).json({ status: state === 'pending' ? 'IN_QUEUE' : 'IN_PROGRESS' });
-      const providerUrl = seedanceResultUrl(task);
-      if (!providerUrl) return sendError(res, 502, 'RESULT_MISSING', 'EvoLink completed without a playable video.');
-      let videoUrl: string;
-      try {
-        const response = await fetch(providerUrl);
-        if (!response.ok) throw new Error(`Download failed (${response.status})`);
-        const length = Number(response.headers.get('content-length') || 0);
-        if (length > 60 * 1024 * 1024) throw new Error('Result exceeds the storage size limit.');
-        const bytes = await response.arrayBuffer();
-        if (bytes.byteLength > 60 * 1024 * 1024) throw new Error('Result exceeds the storage size limit.');
-        const path = `${user.id}/seedance-reference/${encodeURIComponent(requestId)}.mp4`;
-        const { error: storageError } = await supabase.storage.from('workflow-final-videos')
-          .upload(path, bytes, { contentType: 'video/mp4', upsert: true });
-        if (storageError) throw storageError;
-        videoUrl = supabase.storage.from('workflow-final-videos').getPublicUrl(path).data.publicUrl;
-      } catch (storageError) {
-        console.error('[video-status] Seedance result could not be archived:', storageError);
-        return sendError(res, 503, 'RESULT_STORAGE_UNAVAILABLE', 'Video is ready but could not be saved yet. Please retry shortly.');
-      }
-      const { error: updateError } = await supabase.from('seedance_reference_jobs').update({ video_url: videoUrl }).eq('request_id', requestId).eq('user_id', user.id);
-      if (updateError) return sendError(res, 503, 'RESULT_SAVE_FAILED', 'Video is ready but could not be saved yet. Please retry shortly.');
-      const { error: settlementError } = await supabase.from('creem_generation_debits')
-        .update({ status: 'completed', updated_at: new Date().toISOString() })
-        .eq('request_id', requestId).eq('user_id', user.id).eq('status', 'submitted');
-      if (settlementError) {
-        console.error('[video-status] Seedance settlement update failed:', settlementError.code);
-        return sendError(res, 503, 'SETTLEMENT_UNAVAILABLE', 'Video is saved. Retry status to finish settlement.');
-      }
-      await supabase.rpc('complete_video_generation', { p_user_id: user.id, p_request_id: requestId });
-      return res.status(200).json({ status: 'COMPLETED', videoUrl });
+      return await readSeedanceVideoStatus(supabase, user.id, requestId, res);
     }
     const falKey = process.env.FAL_KEY;
     if (!falKey) return sendError(res, 500, 'CONFIG_ERROR', 'Video service is temporarily unavailable');
@@ -711,8 +642,95 @@ function mapFalStatusToHttp(status: number): number {
   return 502;
 }
 
+
+type StatusResponse = { status(code: number): { json(payload: Record<string, unknown>): unknown } };
+
+export async function readSeedanceVideoStatus(supabase: SupabaseClient, userId: string, requestId: string, res: StatusResponse) {
+  const apiKey = process.env.EVOLINK_API_KEY;
+  if (!apiKey) return sendError(res, 500, 'CONFIG_ERROR', 'Seedance service is not configured');
+  let { data: job, error: jobError } = await supabase.from('seedance_reference_jobs')
+    .select('request_id,video_url')
+    .eq('request_id', requestId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (!job && !jobError) {
+    // A model submission may succeed while registration briefly fails. Recover only
+    // from a debit already tied to this authenticated user and request ID.
+    const { data: debit } = await supabase.from('creem_generation_debits')
+      .select('template_run_id').eq('request_id', requestId).eq('user_id', userId)
+      .eq('status', 'submitted').maybeSingle();
+    if (debit) {
+      const { error: recoveryError } = await supabase.from('seedance_reference_jobs').upsert({
+        request_id: requestId, user_id: userId, template_run_id: debit.template_run_id,
+      }, { onConflict: 'request_id', ignoreDuplicates: true });
+      if (recoveryError) return sendError(res, 503, 'JOB_REGISTRATION_PENDING', 'Video was submitted. Please retry its status shortly.');
+      job = { request_id: requestId, video_url: null };
+    }
+  }
+  if (jobError || !job) return sendError(res, 404, 'JOB_NOT_FOUND', 'This video task does not belong to your account.');
+  if (job.video_url) {
+    const { error: settlementError } = await supabase.from('creem_generation_debits')
+      .update({ status: 'completed', updated_at: new Date().toISOString() })
+      .eq('request_id', requestId).eq('user_id', userId).eq('status', 'submitted');
+    if (settlementError) {
+      console.error('[video-status] Seedance settlement update failed:', settlementError.code);
+      return sendError(res, 503, 'SETTLEMENT_UNAVAILABLE', 'Video is saved. Retry status to finish settlement.');
+    }
+    await attachSeedanceResult(supabase, requestId, userId);
+    return res.status(200).json({ status: 'COMPLETED', videoUrl: job.video_url });
+  }
+  const task = await getSeedanceTask(apiKey, requestId);
+  const state = String(task.status || '').toLowerCase();
+  if (state === 'failed' || state === 'cancelled' || state === 'canceled') {
+    const refund = await refundSeedanceGeneration(supabase, userId, requestId);
+    if (!refund.refunded) return sendError(res, 503, 'REFUND_PENDING', 'Generation failed. Credit reversal is pending support review.');
+    return res.status(200).json({ status: 'FAILED', error: 'Generation failed. Your credits have been returned.', creditsRefunded: true, newCredits: refund.newBalance });
+  }
+  if (state !== 'completed') return res.status(200).json({ status: state === 'pending' ? 'IN_QUEUE' : 'IN_PROGRESS' });
+  const providerUrl = seedanceResultUrl(task);
+  if (!providerUrl) return sendError(res, 502, 'RESULT_MISSING', 'EvoLink completed without a playable video.');
+  let videoUrl: string;
+  try {
+    const response = await fetch(providerUrl, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error(`Download failed (${response.status})`);
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > 60 * 1024 * 1024) throw new Error('Result exceeds the storage size limit.');
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > 60 * 1024 * 1024) throw new Error('Result exceeds the storage size limit.');
+    const path = `${userId}/seedance-reference/${encodeURIComponent(requestId)}.mp4`;
+    const { error: storageError } = await supabase.storage.from('workflow-final-videos')
+      .upload(path, bytes, { contentType: 'video/mp4', upsert: true });
+    if (storageError) throw storageError;
+    videoUrl = supabase.storage.from('workflow-final-videos').getPublicUrl(path).data.publicUrl;
+  } catch (storageError) {
+    console.error('[video-status] Seedance result could not be archived:', storageError);
+    return sendError(res, 503, 'RESULT_STORAGE_UNAVAILABLE', 'Video is ready but could not be saved yet. Please retry shortly.');
+  }
+  const { error: updateError } = await supabase.from('seedance_reference_jobs').update({ video_url: videoUrl }).eq('request_id', requestId).eq('user_id', userId);
+  if (updateError) return sendError(res, 503, 'RESULT_SAVE_FAILED', 'Video is ready but could not be saved yet. Please retry shortly.');
+  const { error: settlementError } = await supabase.from('creem_generation_debits')
+    .update({ status: 'completed', updated_at: new Date().toISOString() })
+    .eq('request_id', requestId).eq('user_id', userId).eq('status', 'submitted');
+  if (settlementError) {
+    console.error('[video-status] Seedance settlement update failed:', settlementError.code);
+    return sendError(res, 503, 'SETTLEMENT_UNAVAILABLE', 'Video is saved. Retry status to finish settlement.');
+  }
+  await supabase.rpc('complete_video_generation', { p_user_id: userId, p_request_id: requestId });
+  await attachSeedanceResult(supabase, requestId, userId);
+  return res.status(200).json({ status: 'COMPLETED', videoUrl });
+}
+
+async function attachSeedanceResult(supabase: SupabaseClient, requestId: string, userId: string) {
+  const { data, error } = await supabase.from('creem_generation_debits').select('request_id')
+    .eq('request_id', requestId).eq('user_id', userId).eq('status', 'completed').maybeSingle();
+  if (error) throw error;
+  if (!data) return;
+  const result = await supabase.rpc('service_attach_seedance_result', { p_request_id: requestId });
+  if (result.error) throw result.error;
+}
+
 function sendError(
-  res: VercelResponse,
+  res: StatusResponse,
   statusCode: number,
   code: string,
   error: string,

@@ -18,7 +18,7 @@ import {
 import { selectFinalVideoStepIds } from '../workflows/quickUseFinalVideo';
 import { generateImages, generateVideo } from './generateService';
 import { generateAudio } from './generateAudio';
-import { saveGenerationsToDb } from './api';
+import { saveGenerationToDb, saveGenerationsToDb } from './api';
 import { supabase } from './supabase';
 import {
   cancelTemplateRun,
@@ -515,6 +515,7 @@ async function executeVideoStep(
   step: QuickUseExecutionStep,
   context: TemplateGenerationContext,
   resultsByStepId: ReadonlyMap<string, StepResult>,
+  values: QuickUseBrowserValues,
 ) {
   const inputUrl = (slot: string) => getResolvedInputUrl(
     step.inputs.find((input) => input.slot === slot),
@@ -542,6 +543,10 @@ async function executeVideoStep(
           getWorkflowCapability(step.capability).inputs,
         ),
     referenceInputs: seedanceReferences,
+    resultChoices: mode === 'seedance_reference'
+      ? Object.fromEntries(Object.entries(values).flatMap(([key, value]) =>
+          key.startsWith('timeline-choice:') && typeof value === 'string' ? [[key.slice('timeline-choice:'.length), value]] : []))
+      : undefined,
     startImageUrl: inputUrl('reference_image') || inputUrl('start_image') || inputUrl('character_image') || inputUrl('portrait_image'),
     endImageUrl: inputUrl('end_image'),
     videoUrl: inputUrl('driver_video') || inputUrl('source_video'),
@@ -694,18 +699,18 @@ export async function executeQuickUseTemplate(
           executionMode: 'generated',
         });
       } else if (step.output.assetType === 'video') {
-        const result = await awaitWithCancellation(executeVideoStep(step, context, resultsByStepId), options.signal);
+        const result = await awaitWithCancellation(executeVideoStep(step, context, resultsByStepId, options.values), options.signal);
         if (!result.success || !result.videoUrl || !result.requestId) {
           throw new Error(result.error || 'Video generation did not return a result.');
         }
-        const saved = await saveGenerationsToDb([{
+        const videoRecord: Parameters<typeof saveGenerationToDb>[0] = {
           userId: options.userId,
           templateId: options.templateId,
           templateName: options.templateName,
           imageUrl: result.videoUrl,
           creditsUsed: result.creditsUsed ?? result.creditsDeducted ?? 0,
           prompt: asString(step.parameters.prompt, step.instruction),
-          mediaType: 'video',
+          mediaType: 'video' as const,
           videoUrl: result.videoUrl,
           videoDuration: result.duration,
           videoMode: step.capability === 'video.seedance_reference'
@@ -722,9 +727,10 @@ export async function executeQuickUseTemplate(
           templateRunId: run.id,
           templateStepId: step.id,
           templateCapability: step.capability,
-        }], options.userPlan);
-        if (saved.error || !saved.data[0]) throw new Error(saved.error || 'Could not persist the generated video.');
-        await completeTemplateRunStep(run.id, step.id, saved.data[0].id);
+        };
+        const saved = await saveGenerationToDb(videoRecord, options.userPlan);
+        if (saved.error || !saved.data) throw new Error(saved.error || 'Could not persist the generated video.');
+        await completeTemplateRunStep(run.id, step.id, saved.data.id);
         resultsByStepId.set(step.id, { type: 'video', url: result.videoUrl });
         stepOutcomes.push({
           stepId: step.id,

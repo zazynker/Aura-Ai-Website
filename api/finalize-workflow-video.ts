@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
+import { readSeedanceVideoStatus } from './video-status.js';
 
 const ffmpegPath = ffmpegInstaller.path;
 
@@ -130,7 +131,7 @@ interface TimelineDefinition {
   resultChoices?: Array<{ id: string; stepId: string; options: Array<{ id: string; assetKey: string; assetType: string }>; defaultOptionId: string }>;
 }
 
-function sendError(res: VercelResponse, status: number, error: string) {
+function sendError(res: JsonResponse, status: number, error: string) {
   return res.status(status).json({ success: false, error });
 }
 
@@ -1140,10 +1141,11 @@ async function recordFinalVideoInHistory(
     });
     // 23505 = the one-final-video-per-run index did its job on a concurrent call.
     if (error && error.code !== '23505') {
-      console.warn('[Finalize workflow video] Could not file the final video in history:', error.message);
+      throw error;
     }
   } catch (error) {
     console.warn('[Finalize workflow video] Could not file the final video in history:', error);
+    throw error;
   }
 }
 
@@ -1152,13 +1154,23 @@ async function recordFinalVideoInHistory(
 // ---------------------------------------------------------------------------
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method === 'GET') {
+    const auth = headerValue(req.headers.authorization);
+    const token = /^Bearer delivery_([a-f0-9]{64})$/.exec(auth || '')?.[1];
+    if (!token) {
+      return sendError(res, 401, 'Unauthorized.');
+    }
+    if (!supabaseUrl || !supabaseServiceKey) return sendError(res, 500, 'Supabase server credentials are missing.');
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const { data: valid, error } = await supabase.rpc('service_claim_seedance_delivery_token', { p_token: token });
+    if (error) return sendError(res, 503, 'Could not verify scheduler credentials.');
+    if (!valid) return sendError(res, 401, 'Unauthorized.');
+    return deliverPendingSeedanceVideos(supabase, res);
+  }
   if (req.method !== 'POST') return sendError(res, 405, 'Method not allowed.');
   if (!supabaseUrl || !supabaseServiceKey) {
     return sendError(res, 500, 'Supabase server credentials are missing.');
   }
-
-  const startedAt = Date.now();
-  const budgetRemaining = () => INVOCATION_BUDGET_MS - (Date.now() - startedAt);
 
   const authHeader = headerValue(req.headers.authorization);
   if (!authHeader?.startsWith('Bearer ')) {
@@ -1168,12 +1180,84 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!runId) return sendError(res, 400, 'runId is required.');
 
   const supabase = createClient(supabaseUrl, supabaseServiceKey);
+  const { data: { user }, error: authError } = await supabase.auth.getUser(authHeader.slice(7));
+  if (authError || !user) return sendError(res, 401, 'Invalid or expired session.');
+  return finalizeRun(supabase, user.id, runId, resultChoices, res);
+}
+
+type JsonResponse = { status(code: number): { json(payload: Record<string, unknown>): unknown } };
+
+async function deliverPendingSeedanceVideos(supabase: SupabaseClient, res: VercelResponse) {
+  const now = Date.now();
+  const eligible = `delivery_retry_at.is.null,delivery_retry_at.lte.${new Date(now).toISOString()}`;
+  const { data: jobs, error } = await supabase.from('creem_generation_debits')
+    .select('request_id,user_id,template_run_id,delivery_result_choices,created_at')
+    .in('status', ['submitted', 'completed']).not('request_id', 'is', null)
+    .is('delivery_completed_at', null).or(eligible)
+    .order('delivery_retry_at', { ascending: true, nullsFirst: true })
+    .order('created_at').limit(8);
+  if (error) return sendError(res, 500, 'Could not load pending deliveries.');
+
+  const results = await Promise.allSettled((jobs || []).map(async (job) => {
+    const claim = new Date(now + 310_000).toISOString();
+    const { data: claimed, error: claimError } = await supabase.from('creem_generation_debits')
+      .update({ delivery_retry_at: claim }).eq('request_id', job.request_id)
+      .is('delivery_completed_at', null).or(eligible).select('request_id').maybeSingle();
+    if (claimError) throw claimError;
+    if (!claimed) return false;
+    const save = async (update: Record<string, unknown>) => {
+      const { error: saveError } = await supabase.from('creem_generation_debits')
+        .update(update).eq('request_id', job.request_id).eq('delivery_retry_at', claim);
+      if (saveError) throw saveError;
+    };
+    const capture: JsonResponse = { status: () => ({ json: (payload) => payload }) };
+    try {
+      const video = await readSeedanceVideoStatus(supabase, job.user_id, job.request_id, capture) as Record<string, unknown>;
+      if (video.error && video.status !== 'FAILED') throw new Error(String(video.code || 'VIDEO_STATUS_FAILED'));
+      if (video.status === 'COMPLETED') {
+        const { data: run, error: runError } = await supabase.from('template_runs')
+          .select('status').eq('id', job.template_run_id).eq('user_id', job.user_id).single();
+        if (runError) throw runError;
+        if (run.status === 'completed') {
+          const final = await finalizeRun(supabase, job.user_id, job.template_run_id,
+            job.delivery_result_choices || {}, capture) as Record<string, unknown>;
+          if (final.success !== true) throw new Error('FINAL_ASSEMBLY_FAILED');
+          if (final.finalVideoUrl || final.reason === 'not_configured') {
+            await save({ delivery_completed_at: new Date().toISOString(), delivery_error: null });
+            return true;
+          }
+        }
+      }
+      if (video.status !== 'FAILED' && now - Date.parse(job.created_at) >= 15 * 60_000) {
+        console.warn('[Seedance delivery overdue]', job.request_id);
+      }
+      await save({ delivery_retry_at: new Date(Date.now() + 60_000).toISOString(), delivery_error: null });
+      return false;
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'DELIVERY_FAILED';
+      console.error('[Seedance delivery retry]', job.request_id, code);
+      const retryDelay = now - Date.parse(job.created_at) > 7 * 86400_000 ? 86400_000 : 60_000;
+      await save({ delivery_retry_at: new Date(Date.now() + retryDelay).toISOString(), delivery_error: code });
+      throw error;
+    }
+  }));
+  const failures = results.filter((result) => result.status === 'rejected').length;
+  return res.status(failures ? 500 : 200).json({
+    checked: jobs?.length ?? 0,
+    delivered: results.filter((result) => result.status === 'fulfilled' && result.value).length,
+    failures,
+  });
+}
+
+async function finalizeRun(
+  supabase: SupabaseClient, userId: string, runId: string, resultChoices: Record<string, string>, res: JsonResponse,
+) {
+  const startedAt = Date.now();
+  const budgetRemaining = () => INVOCATION_BUDGET_MS - (Date.now() - startedAt);
   let checkpointToClear = false;
+  let lease: string | undefined;
 
   try {
-    const { data: { user }, error: authError } = await supabase.auth.getUser(authHeader.slice(7));
-    if (authError || !user) return sendError(res, 401, 'Invalid or expired session.');
-
     const { data: runData, error: runError } = await supabase
       .from('template_runs')
       .select('*')
@@ -1182,7 +1266,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (runError) throw runError;
     const run = runData as RunRow | null;
     if (!run) return sendError(res, 404, 'Workflow run not found.');
-    if (runOwnerId(run) !== user.id) {
+    if (runOwnerId(run) !== userId) {
       return sendError(res, 403, 'This workflow run does not belong to you.');
     }
 
@@ -1190,6 +1274,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // rather than paying for a second merge.
     const existing = readString(run.final_video_url);
     if (existing) {
+      const templateId = readString(run.template_id);
+      if (templateId) await recordFinalVideoInHistory(supabase, {
+        userId, runId, templateId, videoUrl: existing,
+        thumbnailUrl: readString(run.final_thumbnail_url),
+        durationSeconds: Number(run.final_video_duration_seconds) || null,
+        stepIds: Array.isArray(run.final_video_step_ids) ? run.final_video_step_ids : [],
+      });
       return res.status(200).json({
         success: true,
         status: 'ready',
@@ -1200,6 +1291,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         stepIds: Array.isArray(run.final_video_step_ids) ? run.final_video_step_ids : [],
       });
     }
+
+    const leaseUntil = new Date(Date.now() + 310_000).toISOString();
+    const { data: locked, error: lockError } = await supabase.from('template_runs')
+      .update({ assembly_lease_until: leaseUntil }).eq('id', runId)
+      .is('final_video_url', null)
+      .or(`assembly_lease_until.is.null,assembly_lease_until.lt.${new Date().toISOString()}`)
+      .select('*').maybeSingle();
+    if (lockError) throw lockError;
+    if (!locked) return res.status(200).json({ success: true, status: 'pending', assembled: false });
+    lease = leaseUntil;
+    run.assembly_state = locked.assembly_state;
+    const { data: savedChoiceRow, error: choiceError } = await supabase.from('creem_generation_debits')
+      .select('delivery_result_choices').eq('template_run_id', runId).eq('user_id', userId)
+      .not('request_id', 'is', null).limit(1).maybeSingle();
+    if (choiceError) throw choiceError;
+    const selectedChoices = savedChoiceRow?.delivery_result_choices ?? resultChoices;
 
     const templateId = readString(run.template_id);
     const versionId = readString(run.template_version_id) || readString(run.version_id);
@@ -1240,7 +1347,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           versionId,
           timeline.videoClips.map((clip) => clip.source),
           'video',
-          resultChoices,
+          selectedChoices,
           timeline.resultChoices,
         )
       : await resolveClipUrls(supabase, runId, legacyStepIds);
@@ -1252,7 +1359,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           versionId,
           timeline.audioClips.map((clip) => clip.source),
           'audio',
-          resultChoices,
+          selectedChoices,
           timeline.resultChoices,
         )
       : [];
@@ -1262,7 +1369,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       : clipUrls.map(() => 1);
     const hasRetimedClips = durationScales.some((scale) => scale !== 1);
     const preparedStoragePaths = durationScales.map((_, index) => (
-      `${user.id}/${runId}/prepared-${index + 1}.mp4`
+      `${userId}/${runId}/prepared-${index + 1}.mp4`
     ));
     const inputFingerprint = timeline ? timelineFingerprint(timeline) : null;
     // Version 5 normalizes every timeline clip's sample aspect ratio before
@@ -1417,7 +1524,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const url = await mergePreparedClips(
           supabase,
           videoUrls,
-          `${user.id}/${runId}/merged-local.mp4`,
+          `${userId}/${runId}/merged-local.mp4`,
         );
         state.mergedUrl = url;
         state.mergedDuration = await probeDuration(url);
@@ -1488,17 +1595,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const hostedVideoUrl = await rehost(
         supabase,
         state.mergedUrl,
-        `${user.id}/${runId}/final.mp4`,
+        `${userId}/${runId}/final.mp4`,
         'video/mp4',
       );
-      const finalVideoUrl = hostedVideoUrl || state.mergedUrl;
+      if (!hostedVideoUrl) {
+        checkpointToClear = false;
+        throw new Error('Could not archive the final video. Storage will be retried.');
+      }
+      const finalVideoUrl = hostedVideoUrl;
 
       const finalThumbnailUrl = await extractPoster(
         supabase,
         finalVideoUrl,
-        `${user.id}/${runId}/final-poster.jpg`,
+        `${userId}/${runId}/final-poster.jpg`,
       );
 
+      // Keep the completed assembly checkpoint if writing the run fails.
+      checkpointToClear = false;
       const { error: updateError } = await supabase
         .from('template_runs')
         .update({
@@ -1512,10 +1625,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         })
         .eq('id', runId);
       if (updateError) throw updateError;
-      checkpointToClear = false;
-
       await recordFinalVideoInHistory(supabase, {
-        userId: user.id,
+        userId: userId,
         runId,
         templateId,
         videoUrl: finalVideoUrl,
@@ -1525,7 +1636,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
 
       if (timeline && hostedVideoUrl) {
-        const temporaryPaths = [...preparedStoragePaths, `${user.id}/${runId}/merged-local.mp4`];
+        const temporaryPaths = [...preparedStoragePaths, `${userId}/${runId}/merged-local.mp4`];
         const { error: cleanupError } = await supabase.storage
           .from(FINAL_VIDEO_BUCKET)
           .remove(temporaryPaths);
@@ -1566,5 +1677,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       500,
       error instanceof Error ? error.message : 'Could not assemble the final video.',
     );
+  } finally {
+    if (lease) await supabase.from('template_runs').update({ assembly_lease_until: null })
+      .eq('id', runId).eq('assembly_lease_until', lease);
   }
 }

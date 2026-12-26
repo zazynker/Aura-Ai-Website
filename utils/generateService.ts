@@ -443,6 +443,7 @@ export async function generateImages(
 // ============================================
 
 export interface VideoGenerateOptions {
+  resultChoices?: Record<string, string>;
   mode: "image_to_video" | "motion_control" | "lip_sync" | "seedance_reference";
   prompt?: string;
   startImageUrl?: string;
@@ -809,6 +810,7 @@ export async function generateVideo(
         videoUrl,
         audioUrl,
         referenceInputs: options.referenceInputs,
+        resultChoices: options.resultChoices,
         duration,
         resolution,
         characterOrientation,

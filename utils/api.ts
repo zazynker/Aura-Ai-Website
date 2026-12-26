@@ -189,10 +189,12 @@ export async function fetchUserGenerations(
 ): Promise<{ data: import('../types').Generation[]; hasMore: boolean; error: string | null }> {
   try {
     const offset = (page - 1) * limit;
+    const videoCutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
     
     const { data, error, count } = await supabase
       .from('generations')
       .select('*', { count: 'exact' })
+      .or(`media_type.is.null,media_type.neq.video,created_at.gte.${videoCutoff}`)
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
@@ -265,6 +267,7 @@ export async function enforceGenerationLimit(
     const { data: oldestRecords, error: fetchError } = await supabase
       .from('generations')
       .select('id, image_url')
+      .or(`media_type.is.null,media_type.neq.video,created_at.lt.${new Date(Date.now() - 3 * 86400_000).toISOString()}`)
       .order('created_at', { ascending: true })
       .limit(toDelete);
 
@@ -274,6 +277,7 @@ export async function enforceGenerationLimit(
     }
 
     const idsToDelete = oldestRecords.map(r => r.id);
+    if (!idsToDelete.length) return { deletedCount: 0, error: null };
     const imageUrls = oldestRecords.map(r => r.image_url);
 
     // 删除数据库记录

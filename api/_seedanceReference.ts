@@ -269,6 +269,7 @@ export async function submitSeedanceJob(apiKey: string, payload: SeedancePayload
 export async function getSeedanceTask(apiKey: string, requestId: string): Promise<Record<string, unknown>> {
   const response = await fetch(`https://api.evolink.ai/v1/tasks/${encodeURIComponent(requestId)}`, {
     headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(15_000),
   });
   const result = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (!response.ok) throw new Error(`EvoLink status failed (${response.status}).`);

@@ -156,6 +156,10 @@ export const TemplateExperienceModal = ({
     ? sourceVideoSeconds === null ? null : quoteGenericVideo(sourceVideoSeconds)
     : detail?.singleGenerationQuote;
   const awaitingSourceVideo = isGenericVideo && sourceVideoSeconds === null;
+  const showLongVideoNotice = isGenericVideo
+    ? (sourceVideoSeconds ?? 0) > 7
+    : detail?.quickUseCreditSteps?.some((step) => step.capability === 'video.seedance_reference'
+      && Number(step.parameters.duration) > 7);
   const estimatedCredits = isGenericVideo ? directQuote?.credits ?? 0 : creditEstimate.total;
   const cashPriceCents = directQuote?.priceCents ?? 0;
   // The displayed balance is only a hint. The server must re-quote and recheck
@@ -399,6 +403,11 @@ export const TemplateExperienceModal = ({
                   <p>Uses credits already in your account. No additional payment.</p>
                 )}
               </div>
+            )}
+            {showLongVideoNotice && (
+              <p className="text-center text-xs text-slate-600 dark:text-slate-300">
+                Videos longer than 7 seconds may take more than 5 minutes to generate.
+              </p>
             )}
             {confirmingPayment && <p role="status" className="text-center text-sm text-slate-600 dark:text-slate-300">Confirming payment and waiting for credits…</p>}
             <div className={showSinglePurchase ? 'grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : undefined}>
