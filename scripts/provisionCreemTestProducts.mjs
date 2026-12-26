@@ -2,7 +2,7 @@
  * Run with Node 24 and --experimental-transform-types. Never commit an API key.
  */
 import { createCreemBillingProvider } from '../api/_shared/creemBilling.ts';
-import { quoteGenericVideo } from '../utils/singleGenerationQuote.ts';
+import { DANCING_CATS_QUOTE, quoteGenericVideo } from '../utils/singleGenerationQuote.ts';
 
 const apiKey = process.env.CREEM_API_KEY;
 if (!apiKey?.startsWith('creem_test_')) {
@@ -24,8 +24,13 @@ for (let page = 1; page <= 20; page += 1) {
   if (page === 20) throw new Error('Product list is too large to verify safely.');
 }
 
-for (let seconds = 4; seconds <= 15; seconds += 1) {
-  const quote = quoteGenericVideo(seconds);
+const offers = Array.from({ length: 11 }, (_, index) => {
+  const seconds = index + 5;
+  return { name: `Dogmilk AI video edit · ${seconds}s`, quote: quoteGenericVideo(seconds) };
+});
+offers.push({ name: 'Dogmilk AI Dancing Cats · 1 generation', quote: DANCING_CATS_QUOTE });
+
+for (const { name, quote } of offers) {
   const marker = `(${quote.sku}).`;
   const matches = allProducts.filter((product) =>
     typeof product.description === 'string' && product.description.includes(marker));
@@ -43,7 +48,7 @@ for (let seconds = 4; seconds <= 15; seconds += 1) {
     continue;
   }
   const id = await provider.createGenerationProduct({
-    name: `Dogmilk AI video edit · ${seconds}s`,
+    name,
     sku: quote.sku,
     priceCents: quote.priceCents,
     credits: quote.credits,

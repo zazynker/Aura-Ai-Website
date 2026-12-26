@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createCreemBillingProvider } from '../api/_shared/creemBilling.ts';
-import { quoteGenericVideo } from '../utils/singleGenerationQuote.ts';
+import { quoteGenericVideo, quotePublishedVideo } from '../utils/singleGenerationQuote.ts';
 
 test('shared quote imports resolve in deployed Node functions', () => {
   const source = readFileSync(new URL('../utils/singleGenerationQuote.ts', import.meta.url), 'utf8');
@@ -22,6 +22,27 @@ test('video duration resolves to fixed, non-user-editable product amounts', () =
   assert.equal(quoteGenericVideo(4.2).sku, 'video-edit-480p-5s');
   assert.equal(quoteGenericVideo(4).credits, 112);
   assert.throws(() => quoteGenericVideo(16));
+});
+
+test('Dancing Cats uses a dedicated $1.99 product covering all 123 credits', () => {
+  const templateId = '5a24ca4b-9159-4eb1-b9f4-7c1a397c2600';
+  const steps = [{
+    id: 'seedance-reference', capability: 'video.seedance_reference',
+    parameters: { duration: 5 },
+    inputs: [{ slot: 'source_video', source: 'template_asset', assetType: 'video', templateAssetId: 'source' }],
+  }];
+  const definition = { blocks: [{ candidateId: 'quick-use:input:seedance-reference:reference_image' }] };
+  for (const duration of [5, 6.04, null]) {
+    const assets = [{ id: 'source', asset_type: 'video', duration_seconds: duration }];
+    assert.deepEqual(quotePublishedVideo(templateId, steps, definition, assets), {
+      sku: 'dancing-cats-480p-5s', billableSeconds: 5, priceCents: 199, credits: 123,
+    });
+  }
+  const assets = [{ id: 'source', asset_type: 'video', duration_seconds: 5 }];
+  assert.deepEqual(quotePublishedVideo('another-template', steps, definition, assets), quoteGenericVideo(5));
+  assert.equal(quotePublishedVideo(templateId, steps, {
+    blocks: [{ candidateId: 'quick-use:input:seedance-reference:source_video' }],
+  }, assets), null);
 });
 
 test('Creem one-time product grants moderated, positive generation credits', async () => {

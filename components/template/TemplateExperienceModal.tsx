@@ -392,24 +392,26 @@ export const TemplateExperienceModal = ({
               <div className="space-y-1 text-center text-xs text-slate-600 dark:text-slate-300">
                 <p>Available: {availableCredits} credits · One generation uses {estimatedCredits} credits</p>
                 {showSinglePurchase ? (
-                  <p>One-time payment adds {showSinglePurchase.credits} credits. Generation starts automatically when you return after payment.</p>
+                  <p>One-time checkout adds {showSinglePurchase.credits} credits. Generation starts automatically when you return.</p>
                 ) : !needsCheckout && (
                   <p>Uses credits already in your account. No additional payment.</p>
                 )}
               </div>
             )}
             {confirmingPayment && <p role="status" className="text-center text-sm text-slate-600 dark:text-slate-300">Confirming payment and waiting for credits…</p>}
-            <div className={showSinglePurchase ? 'grid gap-2 sm:grid-cols-2' : undefined}>
+            <div className={showSinglePurchase ? 'grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : undefined}>
             {showSinglePurchase && (
               <Button
                 variant={needsCheckout ? 'gradient' : 'secondary'}
+                size={isGenericVideo ? 'sm' : 'md'}
                 className="w-full"
                 disabled={paymentBusy || !generationAvailable || !definition?.blocks.length}
                 onClick={() => handleGenerate(true)}
               >
-                {`Pay $${(cashPriceCents / 100).toFixed(2)} for one generation`}
+                {`Generate · $${(cashPriceCents / 100).toFixed(2)}`}
               </Button>
             )}
+            {showSinglePurchase && <span className="text-center text-xs text-slate-500 dark:text-slate-400">or</span>}
             <Button
               variant="gradient"
               size={isGenericVideo ? 'sm' : 'md'}
@@ -425,12 +427,11 @@ export const TemplateExperienceModal = ({
                 ? 'Generate'
                 : estimatedCredits === 0
                   ? 'Free · Generate'
-                  : `Pay with ${estimatedCredits} credits`}
+                  : needsCheckout && onBuyCredits
+                    ? 'Credit plans'
+                    : `Generate · ${estimatedCredits} credits`}
             </Button>
             </div>
-            {showCreditSummary && needsCheckout && onBuyCredits && (
-              <p className="text-center text-xs text-slate-500">Need more credits? The credits button opens Plans.</p>
-            )}
             {balanceError && <p role="status" className="text-center text-xs text-amber-600 dark:text-amber-400">{balanceError}</p>}
             {needsCheckout && !canPayPerUse && !onBuyCredits && <p className="text-center text-xs text-amber-600 dark:text-amber-400">Credit purchases are currently unavailable.</p>}
           </div>

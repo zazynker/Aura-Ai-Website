@@ -3,7 +3,7 @@ import { estimateSeedanceCredits, priceSeedanceCredits, SEEDANCE_CREDITS } from 
 import type { WorkflowStep } from '../workflows/types.js';
 import type { QuickUseDefinition } from '../workflows/quickUseTypes.js';
 
-/** Fixed one-time products for the 480p video-edit template.
+/** Fixed one-time products for 480p video templates.
  * Both checkout and generation must use this quote; never trust client totals.
  */
 export interface SingleGenerationQuote {
@@ -12,6 +12,13 @@ export interface SingleGenerationQuote {
   credits: number;
   priceCents: number;
 }
+
+export const DANCING_CATS_QUOTE: SingleGenerationQuote = {
+  sku: 'dancing-cats-480p-5s',
+  billableSeconds: 5,
+  credits: SEEDANCE_CREDITS,
+  priceCents: 199,
+};
 
 export function quoteGenericVideo(sourceSeconds: number): SingleGenerationQuote {
   if (!Number.isFinite(sourceSeconds) || sourceSeconds < 4 || sourceSeconds > 15) {
@@ -50,9 +57,11 @@ export function quotePublishedVideo(
   const duration = Number(step.parameters.duration ?? 5);
   if (!Number.isInteger(duration) || duration < 4 || duration > 15) return null;
 
-  const quote = quoteGenericVideo(sourceSeconds);
-  const baseCredits = legacyTemplate && duration === 5 && sourceSeconds <= 7
-    ? SEEDANCE_CREDITS : estimateSeedanceCredits(duration, sourceSeconds);
+  const isLegacyPrice = legacyTemplate && duration === 5 && sourceSeconds <= 7;
+  const baseCredits = isLegacyPrice ? SEEDANCE_CREDITS : estimateSeedanceCredits(duration, sourceSeconds);
   const requiredCredits = priceSeedanceCredits(baseCredits, step.parameters.priceAdjustmentCredits);
+  if (isLegacyPrice && requiredCredits === DANCING_CATS_QUOTE.credits) return DANCING_CATS_QUOTE;
+
+  const quote = quoteGenericVideo(sourceSeconds);
   return requiredCredits <= quote.credits ? quote : null;
 }

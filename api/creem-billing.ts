@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { BillingProviderError, createCreemBillingProvider } from './_shared/creemBilling.js';
 import { ensureCreemGenerationWallet } from './_shared/creemWallet.js';
-import { quoteGenericVideo, quotePublishedVideo, type SingleGenerationQuote } from '../utils/singleGenerationQuote.js';
+import { DANCING_CATS_QUOTE, quoteGenericVideo, quotePublishedVideo, type SingleGenerationQuote } from '../utils/singleGenerationQuote.js';
 import type { WorkflowDefinition } from '../workflows/types.js';
 import type { QuickUseDefinition } from '../workflows/quickUseTypes.js';
 import packCheckout from './_shared/creem-pack-checkout.js';
@@ -96,8 +96,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try { quote = quoteGenericVideo(seconds); }
     catch { return res.status(400).json({ error: 'Original video must be 4–15 seconds.' }); }
   }
-  const productId = process.env[productEnvBySeconds[quote.billableSeconds]];
-  if (!productId) return res.status(503).json({ error: 'This video length is not available for checkout yet.' });
+  const productEnv = quote.sku === DANCING_CATS_QUOTE.sku
+    ? 'CREEM_PRODUCT_DANCING_CATS'
+    : productEnvBySeconds[quote.billableSeconds];
+  const productId = process.env[productEnv];
+  if (!productId) return res.status(503).json({ error: 'This one-time option is not available for checkout yet.' });
   try {
     const product = await provider.getGenerationProduct(productId);
     if (product.priceCents !== quote.priceCents || product.credits !== quote.credits) {
